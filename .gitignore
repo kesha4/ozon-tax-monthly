@@ -1,0 +1,43 @@
+# Локальный конфиг и секреты
+config.json
+.env
+.env.*
+*.local.json
+*.local.md
+
+# Данные магазина и выгрузки Ozon
+Документы Ozon/
+captures/
+Отчёты/
+reports/
+data/
+Анализ чеков*
+Недостающие чеки*
+ozon_analysis.json
+ozon_year_analysis_*.json
+Ставки налогообложения.png
+
+# Любые таблицы, PDF, изображения и архивы с данными
+*.xlsx
+*.xls
+*.pdf
+*.csv
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.zip
+*.tmp
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+scripts/pydeps/
+
+# IDE / ОС
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
