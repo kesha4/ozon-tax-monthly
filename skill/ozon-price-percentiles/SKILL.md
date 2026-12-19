@@ -49,7 +49,7 @@ argument-hint: "YYYY-MM..YYYY-MM или 12 полных месяцев"
 2. В `site_inject` задай ID кабинета и организации:
 
 ```js
-window.__OZON_PRICE_CONFIG = {
+window.__OZON_CABINET_CONFIG = {
   companyId: '<ozon.company_id>',
   organisationId: '<ID организации>',
 };
@@ -57,6 +57,11 @@ window.__OZON_PRICE_CONFIG = {
 
 3. В `site_inject` выполни содержимое `scripts/ozon_price_bridge.js`.
    Появится объект `window.__ozonPrice`.
+
+Файл `scripts/ozon_price_bridge.js` — это сборка общего слоя
+`shared/ozon-cabinet/bridge_core.js` и расширения
+`scripts/ozon_price_extension.js` (его собирает `scripts/sync_skills.py`).
+Старое имя `window.__OZON_PRICE_CONFIG` тоже поддерживается.
 
 ### 2. Выгрузка отчётов и аналитики
 
@@ -157,22 +162,28 @@ return JSON.stringify({ r1, r2 });
 | Файл | Назначение |
 |---|---|
 | `SKILL.md` | Этот файл: порядок работы. |
-| `reference.md` | Эндпоинты, заголовки, структура отчётов, ошибки, поиск ID. |
+| `reference.md` | Эндпоинты и структура отчётов именно для цен и «Оплаты за клик». |
+| `reference-cabinet.md` | Общий слой Ozon Cabinet: заголовки, self-reports, грабли. |
 | `methodology.md` | Определения показателей, формулы, правила расчёта. |
 | `README.md` | Человекочитаемая инструкция для другого селлера. |
 | `config.example.json` | Шаблон ID кабинета и организации. |
 | `requirements.txt` | Зависимости Python. |
-| `scripts/ozon_price_bridge.js` | Браузерный мост: выгрузка отчётов и «Оплаты за клик». |
+| `scripts/bridge_core.js` | Копия общего слоя из `shared/ozon-cabinet/`. |
+| `scripts/ozon_price_extension.js` | Исходник расширения для цен и «Оплаты за клик». |
+| `scripts/ozon_price_bridge.js` | Готовая сборка `bridge_core.js` + `ozon_price_extension.js`. |
 | `scripts/ozon_price_percentiles.py` | Расчёт процентилей, ДРР, XLSX с памяткой. |
 | `scripts/ozon_price_store_reports.py` | Раскладка отчётов по папкам месяцев. |
 | `scripts/ozon_decode_batch.py` | Восстановление xlsx из DOM-снимка. |
 | `scripts/ozon_decode_capture.py` | Восстановление одного файла из DOM-снимка. |
 | `scripts/README.md` | Краткая шпаргалка по скриптам. |
 
+В репозитории исходники общего слоя лежат в `shared/ozon-cabinet/`,
+а сборка и копирование выполняются `scripts/sync_skills.py`.
+
 ## Публикация
 
 - В пакете навыка нет ФИО, ИНН, номеров договоров, ID конкретного кабинета
-  и данных продаж. ID подставляются в `window.__OZON_PRICE_CONFIG`.
+  и данных продаж. ID подставляются в `window.__OZON_CABINET_CONFIG`.
 - `config.example.json` содержит только `company_id` и `organisation_id`.
 - Не добавляй в навык реальные выгрузки, JSON продаж и XLSX с данными магазина.
 - Лицензия проекта — MIT (см. `LICENSE`).

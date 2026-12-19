@@ -80,8 +80,11 @@ python scripts\ozon_decode_capture.py "<dom.html>" "Документы Ozon\YYYY
 python scripts\ozon_decode_batch.py "<dom.html>" "Документы Ozon\YYYY-MM"
 ```
 
-Готовые JS-сниппеты — `scripts\bridge_snippets.js`. Подробности и эндпоинты —
-`reference.md`.
+Перед сниппетами загрузи общий слой: в `site_inject` задай
+`window.__OZON_CABINET_CONFIG = { companyId: '<ozon.company_id>' }` и выполни
+содержимое `scripts\bridge_core.js`. Готовые JS-сниппеты —
+`scripts\bridge_snippets.js`; общие эндпоинты и грабли — `reference-cabinet.md`,
+подробности по НПД — `reference.md`.
 
 ### 3. Что скачать за месяц
 
@@ -165,5 +168,15 @@ python scripts\ozon_analyze_year.py `
 
 - `SKILL.md` — этот файл.
 - `reference.md` — эндпоинты, описание документов, формулы.
+- `reference-cabinet.md` — общий слой Ozon Cabinet: заголовки, self-reports, грабли.
 - `methodology.md` — краткая методика расчёта.
-- Скрипты — в `scripts/` в корне проекта.
+- `scripts/bridge_core.js` — общий слой Ozon Cabinet (копия из `shared/ozon-cabinet/`).
+- `scripts/bridge_snippets.js` — примеры JS-сниппетов для налоговых задач.
+- `scripts/ozon_decode_batch.py`, `scripts/ozon_decode_capture.py` — декодеры DOM-снимков.
+- Скрипты расчёта чеков — в `scripts/` в корне проекта.
+
+Общий слой и копии в навыках синхронизируются командой:
+
+```powershell
+python scripts\sync_skills.py --install
+```

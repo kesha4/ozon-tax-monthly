@@ -34,15 +34,17 @@ python -m pip install -r requirements.txt
 | `ozon_config.py` | Загрузка и проверка `config.json`. |
 | `ozon_analyze.py` | Месячный разбор: отчёт о реализации, выкупы, возвраты, лояльность партнёров, KCBRAIN и 1%. |
 | `ozon_analyze_year.py` | Годовой разбор недостающих чеков по юрлицам (6%). |
-| `ozon_price_bridge.js` | Браузерный мост: выгрузка позаказных отчётов о реализации и аналитики «Оплата за клик» через API, без кнопок скачивания. |
-| `ozon_price_percentiles.py` | Медиана, 25/75/90-й процентили реальных цен, ДРР и XLSX на 12 месяцев + годовой лист. |
+| `sync_skills.py` | Синхронизация общего слоя `shared/ozon-cabinet/` в навыки и сборка `ozon_price_bridge.js`. |
+| `bridge_core.js` | Копия общего слоя Ozon Cabinet из `shared/ozon-cabinet/`. |
+| `ozon_price_bridge.js` | Сгенерированный браузерный мост: `bridge_core.js` + `ozon_price_extension.js`. Не редактировать вручную. |
+| `ozon_price_percentiles.py` | Медиана, 25/75/90-й процентили реальных цен, ДРР и XLSX: 12 месяцев + годовой лист + «Памятка». |
 | `ozon_price_store_reports.py` | Раскладывает расшифрованные отчёты о реализации по папкам месяцев. |
-| `ozon_decode_capture.py` | Восстановление одного файла из DOM-снимка `site_capture`. |
-| `ozon_decode_batch.py` | Восстановление нескольких файлов из одного DOM-снимка. |
+| `ozon_decode_capture.py` | Восстановление одного файла из DOM-снимка `site_capture` (копия из shared). |
+| `ozon_decode_batch.py` | Восстановление нескольких файлов из одного DOM-снимка (копия из shared). |
 | `ozon_dump_xlsx.py` | Текстовый дамп всех листов XLSX. |
 | `ozon_extract_pdf_text.py` | Извлечение текста из PDF (УПД/УКД). |
 | `ozon_upload_server.py` | Локальный HTTP-приёмник (не работает на Ozon из-за CSP; оставлен как пример). |
-| `bridge_snippets.js` | JS-сниппеты для браузерного моста DSH. |
+| `bridge_snippets.js` | Примеры JS-сниппетов для Ozon Cabinet (используют `bridge_core.js`). |
 
 ## Месячный разбор
 
@@ -104,10 +106,24 @@ python scripts\ozon_price_percentiles.py `
 
 ## Скачивание файлов Ozon
 
-Автоматическое скачивание через браузерный мост DSH описано в `bridge_snippets.js`.
-**Не нажимайте кнопки скачивания в интерфейсе** — Chrome открывает диалог
-сохранения и блокирует работу. URL берите из `window.__MODULE_STATE__`,
-`window.__INITIAL_STATE__` или `site_network`, файл забирайте через `fetch`
-и сохраняйте через DOM-снимок (`site_capture` + `ozon_decode_batch.py`).
+Общий слой для работы через браузерный мост DSH лежит в
+`shared/ozon-cabinet/bridge_core.js`. Перед сниппетами задайте конфиг и
+загрузите core в `site_inject`:
 
-`x-o3-company-id` в сниппетах замените на `ozon.company_id` из `config.json`.
+```js
+window.__OZON_CABINET_CONFIG = {
+  companyId: '<ozon.company_id из config.json>',
+  organisationId: '<ID организации в рекламном кабинете>', // для performance-api
+};
+```
+
+Готовые примеры — в `bridge_snippets.js`. **Не нажимайте кнопки скачивания
+в интерфейсе** — Chrome открывает диалог сохранения и блокирует работу.
+Файл забирайте через `fetch` и сохраняйте через DOM-снимок
+(`site_capture` + `ozon_decode_batch.py`).
+
+Общий слой копируется в оба навыка командой:
+
+```powershell
+python scripts\sync_skills.py --install
+```

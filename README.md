@@ -19,6 +19,8 @@
   `fetch` и DOM-снимок, без диалога сохранения Chrome.
 - **Анализ реальных цен и продвижения**: медиана, 25/75/90-й процентили, IQR,
   отметка «Оплата за клик» и ДРР по артикулам; XLSX по месяцам и за год.
+- **Общий слой Ozon Cabinet** (`shared/ozon-cabinet/`): конфиг, заголовки,
+  self-reports, декодеры и общие грабли; синхронизируется в оба навыка.
 - **Навыки DSH** `ozon-tax-monthly` и `ozon-price-percentiles` в папке `skill/`.
 
 ## Требования
@@ -145,6 +147,23 @@ python scripts\ozon_price_percentiles.py `
 источники и команды выгрузки — в навыке `skill\ozon-price-percentiles\`
 (`README.md`, `methodology.md`, `reference.md`).
 
+## Общий слой Ozon Cabinet
+
+Общий код работы с личным кабинетом через браузерный мост лежит в
+`shared/ozon-cabinet/`:
+
+- `bridge_core.js` — конфиг, заголовки, self-reports, упаковка в DOM;
+- `decode_batch.py`, `decode_capture.py` — декодеры DOM-снимков;
+- `reference.md` — общие эндпоинты и грабли;
+- `config.example.json` — минимальный шаблон ID.
+
+Общий слой копируется в оба навыка и в рабочие `scripts/` проекта командой:
+
+```powershell
+python scripts\sync_skills.py
+python scripts\sync_skills.py --install   # ещё и в ~/.dsh/skills/
+```
+
 ## Формат ответа для «Мой налог»
 
 Таблица чеков:
@@ -163,8 +182,9 @@ python scripts\ozon_price_percentiles.py `
 Если используется браузерный мост DSH, не нажимайте кнопки скачивания:
 Chrome открывает диалог сохранения. URL берите из `window.__MODULE_STATE__`,
 `window.__INITIAL_STATE__` или `site_network`, файл забирайте через `fetch`
-и сохраняйте через DOM-снимок. Примеры — в `scripts/bridge_snippets.js`,
-инструкция — в `scripts/README.md`. ID кабинета подставляйте из
+и сохраняйте через DOM-снимок. Общий слой — `shared/ozon-cabinet/`
+(`bridge_core.js`), примеры — в `scripts/bridge_snippets.js`, инструкция —
+в `scripts/README.md`. ID кабинета подставляйте из
 `config.json → ozon.company_id`.
 
 ## Структура
@@ -174,6 +194,8 @@ Chrome открывает диалог сохранения. URL берите и
 ├── config.example.json
 ├── requirements.txt
 ├── scripts/
+│   ├── sync_skills.py
+│   ├── bridge_core.js
 │   ├── ozon_config.py
 │   ├── ozon_analyze.py
 │   ├── ozon_analyze_year.py
@@ -187,15 +209,26 @@ Chrome открывает диалог сохранения. URL берите и
 │   ├── ozon_upload_server.py
 │   ├── bridge_snippets.js
 │   └── README.md
+├── shared/
+│   └── ozon-cabinet/
+│       ├── bridge_core.js
+│       ├── decode_batch.py
+│       ├── decode_capture.py
+│       ├── reference.md
+│       ├── config.example.json
+│       └── README.md
 ├── skill/
 │   ├── ozon-tax-monthly/
 │   │   ├── SKILL.md
 │   │   ├── reference.md
-│   │   └── methodology.md
+│   │   ├── reference-cabinet.md
+│   │   ├── methodology.md
+│   │   └── scripts/
 │   └── ozon-price-percentiles/
 │       ├── SKILL.md
 │       ├── README.md
 │       ├── reference.md
+│       ├── reference-cabinet.md
 │       ├── methodology.md
 │       ├── config.example.json
 │       ├── requirements.txt

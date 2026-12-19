@@ -1,5 +1,8 @@
 # Ozon: справочник по документам и расчёту НПД
 
+Общие заголовки, self-reports и грабли — в `reference-cabinet.md`;
+общий слой — `scripts\bridge_core.js`.
+
 ## Эндпоинты
 
 ID документов меняются; их бери из `window.__MODULE_STATE__`

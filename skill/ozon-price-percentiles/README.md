@@ -62,13 +62,14 @@ python -m pip install -r requirements.txt
 На подключённой вкладке `seller.ozon.ru`:
 
 ```js
-window.__OZON_PRICE_CONFIG = {
+window.__OZON_CABINET_CONFIG = {
   companyId: '<ozon.company_id>',
   organisationId: '<ID организации в рекламном кабинете>',
 };
 ```
 
-Затем выполни содержимое `scripts/ozon_price_bridge.js` и вызови:
+Затем выполни содержимое `scripts/ozon_price_bridge.js` (это готовая сборка
+общего слоя `bridge_core.js` и расширения `ozon_price_extension.js`) и вызови:
 
 ```js
 const months = ['2025-12', '2026-01'];
@@ -120,6 +121,7 @@ __ozonPrice.dumpPromoJson();
 
 - [SKILL.md](SKILL.md) — порядок работы для агента DSH;
 - [reference.md](reference.md) — эндпоинты и структура отчётов;
+- [reference-cabinet.md](reference-cabinet.md) — общий слой Ozon Cabinet;
 - [methodology.md](methodology.md) — определения и формулы;
 - [scripts/README.md](scripts/README.md) — описание скриптов.
 

@@ -1,0 +1,234 @@
+/*
+ * Ozon Seller → аналитика цен: расширение к общему слою ozon-cabinet.
+ *
+ * Перед запуском должны быть выполнены:
+ *   1. window.__OZON_CABINET_CONFIG = { companyId, organisationId };
+ *   2. scripts/bridge_core.js (создаёт window.__ozonCabinet).
+ *
+ * Файл scripts/ozon_price_bridge.js — это склейка bridge_core.js и этого
+ * расширения; его можно выполнить одним site_inject.
+ */
+(() => {
+  const cab = window.__ozonCabinet;
+  if (!cab) {
+    throw new Error(
+      'Сначала загрузите shared/ozon-cabinet/bridge_core.js ' +
+        '(создаёт window.__ozonCabinet)',
+    );
+  }
+
+  window.__ozonPrice = {
+    ready: true,
+    OZON: {
+      companyId: cab.companyId,
+      organisationId: cab.organisationId,
+      financeHeaders: cab.financeHeaders,
+      performanceHeaders: cab.performanceHeaders,
+    },
+
+    async listRealizationReference(from, to) {
+      return await cab.listRealizationReference(from, to);
+    },
+
+    /**
+     * Скачивает позаказные отчёты о реализации за месяцы YYYY-MM.
+     * Результат: window.__oz[месяц] = Uint8Array,
+     * window.__ozNames[месяц] = имя файла.
+     */
+    async downloadPerOrder(months, opts = {}) {
+      const reportType =
+        opts.reportType || 'RealizationReportByPostingBillingByExternalId';
+      const results = [];
+      window.__oz = window.__oz || {};
+      window.__ozNames = window.__ozNames || {};
+
+      const docsByMonth = {};
+      const years = [...new Set(months.map((m) => m.slice(0, 4)))];
+      for (const year of years) {
+        const j = await cab.listRealizationReference(
+          `${year}-01-01`,
+          `${year}-12-31`,
+        );
+        for (const d of j.documents || []) {
+          const date = (d.date || '').slice(0, 10);
+          const month = date.slice(0, 7);
+          if (!months.includes(month)) continue;
+          if (docsByMonth[month]) continue;
+          if (
+            d.document_type &&
+            d.document_type.code &&
+            d.document_type.code !== reportType
+          ) {
+            continue;
+          }
+          docsByMonth[month] = d;
+        }
+      }
+
+      for (const month of months) {
+        const doc = docsByMonth[month];
+        if (!doc) {
+          results.push({ month, error: 'документ не найден в reference' });
+          continue;
+        }
+        try {
+          const fileName = doc.file_name;
+          const bytes = await cab.downloadSelfReport({
+            reportId: doc.id,
+            reportType,
+            filename: fileName,
+            pollIntervalMs: opts.pollIntervalMs,
+            pollAttempts: opts.pollAttempts,
+          });
+          window.__oz[month] = bytes;
+          window.__ozNames[month] = fileName;
+          results.push({
+            month,
+            status: 200,
+            size: bytes.length,
+            fileName,
+          });
+        } catch (e) {
+          results.push({ month, error: String(e) });
+        }
+      }
+      return results;
+    },
+
+    /**
+     * Аналитика «Оплата за клик» по SKU за каждый месяц.
+     * Результат: window.__promo[месяц] = { month, rows, total }.
+     */
+    async fetchPpc(months, opts = {}) {
+      if (!cab.organisationId) {
+        throw new Error(
+          'Для аналитики нужен organisationId в window.__OZON_CABINET_CONFIG',
+        );
+      }
+      const pageSize = opts.pageSize || 100;
+      const promotionType = 'PROMOTION_TYPE_COST_PER_CLICK';
+      window.__promo = window.__promo || {};
+      const results = [];
+
+      for (const month of months) {
+        const { first, last } = cab.monthBounds(month);
+        const all = [];
+        try {
+          let page = 1;
+          let total = 0;
+          while (page <= 100) {
+            const body = {
+              filters: {
+                promotionTypes: [promotionType],
+                dateBoundsFormatted: {
+                  from: `${first}T00:00:00+03:00`,
+                  to: `${last}T23:59:59+03:00`,
+                },
+                platform: ['OZON', 'OZON_SELECT'],
+              },
+              groupBy: 'GROUP_BY_SKU',
+              page: String(page),
+              pageSize: String(pageSize),
+              sortBy: { sortBy: 'SORT_BY_INVALID', desc: true },
+              disableModelAttribution: false,
+              enableAutopilotGrouping: false,
+            };
+            const r = await fetch(
+              '/performance-api/seller-api/adv-performance-adrev/adrev/v1/stats',
+              {
+                method: 'POST',
+                credentials: 'include',
+                headers: cab.performanceHeaders,
+                body: JSON.stringify(body),
+              },
+            );
+            const j = await r.json();
+            if (!r.ok || j.error) {
+              throw new Error(`stats: HTTP ${r.status} ${j.error || ''}`);
+            }
+            total = Number(j.total || 0);
+            for (const o of j.objects || []) {
+              if (o.name === 'Итого') continue;
+              all.push(o);
+            }
+            if (page * pageSize >= total) break;
+            page += 1;
+          }
+
+          const bySku = {};
+          for (const o of all) {
+            const sku = o.subname;
+            if (!sku) continue;
+            const mt = o.metrics || {};
+            const cur = (bySku[sku] = bySku[sku] || {
+              sku,
+              name: o.name || '',
+              expenses: 0,
+              clicks: 0,
+              views: 0,
+              orders: 0,
+              sales: 0,
+            });
+            if (o.name) cur.name = o.name;
+            cur.expenses += Number(mt.expenses || 0);
+            cur.clicks += Number(mt.clicks || 0);
+            cur.views += Number(mt.views || 0);
+            cur.orders += Number(mt.orders || 0);
+            cur.sales += Number(mt.sales || 0);
+          }
+          const rows = Object.values(bySku);
+          for (const row of rows) {
+            row.drr =
+              row.sales > 0 ? (row.expenses / row.sales) * 100 : null;
+          }
+          window.__promo[month] = { month, rows, total };
+          results.push({
+            month,
+            rows: rows.length,
+            total,
+            expenses:
+              Math.round(
+                rows.reduce((a, b) => a + b.expenses, 0) * 100,
+              ) / 100,
+          });
+        } catch (e) {
+          results.push({ month, error: String(e) });
+        }
+      }
+      return results;
+    },
+
+    dumpBytes(months) {
+      const files = {};
+      for (const month of months) {
+        const arr = window.__oz && window.__oz[month];
+        if (!arr) continue;
+        const lastDay = cab.monthBounds(month).last.replace(/-/g, '');
+        const name =
+          (window.__ozNames && window.__ozNames[month]) ||
+          `Позаказный отчет о реализации_${lastDay}.xlsx`;
+        files[name] = arr;
+      }
+      const out = cab.dumpBytes(files, 'ozdump');
+      return { months: months.length, base64Length: out.base64Length };
+    },
+
+    dumpPromoJson() {
+      const payload = {
+        source:
+          'Ozon Seller → Продвижение → Аналитика продвижения (adv-performance-adrev/adrev/v1/stats)',
+        promotion_type: 'PROMOTION_TYPE_COST_PER_CLICK',
+        promotion_name: 'Оплата за клик',
+        exported_at: new Date().toISOString(),
+        months: window.__promo || {},
+      };
+      const out = cab.dumpJson(payload, 'promodump');
+      return {
+        months: Object.keys(payload.months).length,
+        jsonLength: out.jsonBytes,
+      };
+    },
+  };
+
+  return 'window.__ozonPrice готов';
+})();

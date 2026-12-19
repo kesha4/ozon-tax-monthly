@@ -1,87 +1,79 @@
 /*
- * Ozon Seller → выгрузка отчётов о реализации и аналитики «Оплата за клик»
- * через браузерный мост DSH (site_inject / site_capture).
+ * ВНИМАНИЕ: файл сгенерирован scripts/sync_skills.py.
+ * Не редактируйте его вручную.
+ * Исходники: shared/ozon-cabinet/bridge_core.js
+ * и skill/ozon-price-percentiles/scripts/ozon_price_extension.js.
+ */
+
+/*
+ * Ozon Seller: общий слой для работы через браузерный мост DSH.
  *
- * ВАЖНО: не нажимать кнопки «Скачать» в интерфейсе Ozon — Chrome откроет
- * системный диалог сохранения и заблокирует работу. Здесь всё берётся
- * через fetch/XHR с cookie страницы, а байты складываются в DOM и
- * забираются через site_capture.
+ * Что здесь:
+ *   - конфиг кабинета и заголовки запросов;
+ *   - fetchBytes / fetchJson с cookie страницы;
+ *   - список справочных отчётов о реализации;
+ *   - ask → status → download для self-reports;
+ *   - упаковка байтов/JSON в DOM для site_capture.
  *
- * Как использовать:
- *   1. Открыть подключённую вкладку seller.ozon.ru (любую страницу кабинета).
- *   2. В site_inject выполнить содержимое этого файла (или его нужную часть).
- *      После выполнения на странице появится объект window.__ozonPrice.
- *   3. Вызвать нужные методы:
- *
- *        await __ozonPrice.downloadPerOrder(['2025-12', '2026-01']);
- *        await __ozonPrice.fetchPpc(['2025-12', '2026-01']);
- *
- *      Для одного месяца:
- *        await __ozonPrice.downloadPerOrder(['2026-10']);
- *        await __ozonPrice.fetchPpc(['2026-10']);
- *
- *   4. Подготовить DOM для site_capture:
- *        __ozonPrice.dumpBytes(['2025-12', '2026-01']);  // <pre id="ozdump">
- *        __ozonPrice.dumpPromoJson();                    // <pre id="promodump">
- *   5. Забрать пакеты:
- *        site_capture selector="#ozdump"  dir="captures/ozon_price"
- *        site_capture selector="#promodump" dir="captures/ozon_promo"
- *   6. Восстановить файлы:
- *        python scripts/ozon_decode_batch.py <dom.html> "<папка>"
- *        python scripts/ozon_decode_capture.py <dom.html> "<файл.json>" --id promodump
- *
- * Перед запуском задайте идентификаторы кабинета (их нет в файле):
- *   window.__OZON_PRICE_CONFIG = {
- *     companyId: '<ozon.company_id из config.json>',
- *     organisationId: '<ID организации в рекламном кабинете>'
+ * Перед запуском:
+ *   window.__OZON_CABINET_CONFIG = {
+ *     companyId: '<ozon.company_id>',
+ *     organisationId: '<ID организации в рекламном кабинете>',
  *   };
- * organisationId виден в сетевых запросах performance-api:
- *   заголовок x-adv-current-organisation или путь /organisation/{id}/access_type.
- * Откройте «Продвижение → Аналитика продвижения» и посмотрите site_network.
- * Если идентификаторы не заданы, скрипт сразу сообщит об ошибке.
  *
- * ВАЖНО про формат отчёта о реализации:
- *   У Ozon меняется набор колонок (например, с июля 2026 пропали
- *   «Баллы за скидки», «Цена до скидок» и др.). Скрипт анализа
- *   scripts/ozon_price_percentiles.py находит колонки по заголовкам,
- *   а не по фиксированным номерам, поэтому формат можно менять.
+ * organisationId нужен только для рекламной аналитики (performance-api).
+ * Для работы с финансами достаточно companyId.
+ *
+ * Важно: не нажимать кнопки «Скачать» в интерфейсе Ozon — Chrome откроет
+ * системный диалог сохранения. Всё забирается через fetch/XHR, а байты
+ * складываются в DOM и забираются через site_capture.
  */
 (() => {
-  const cfg = window.__OZON_PRICE_CONFIG || {};
-  const companyId = String(cfg.companyId || '').trim();
-  const organisationId = String(cfg.organisationId || '').trim();
-  if (!/^\d+$/.test(companyId) || !/^\d+$/.test(organisationId)) {
+  const raw =
+    window.__OZON_CABINET_CONFIG ||
+    window.__OZON_PRICE_CONFIG ||
+    {};
+  const nested = raw.ozon || {};
+
+  const companyId = String(
+    raw.companyId ?? raw.company_id ?? nested.company_id ?? '',
+  ).trim();
+  const organisationId = String(
+    raw.organisationId ?? raw.organisation_id ?? nested.organisation_id ?? '',
+  ).trim();
+
+  if (!/^\d+$/.test(companyId)) {
     throw new Error(
-      'Задайте window.__OZON_PRICE_CONFIG = {companyId, organisationId}. ' +
-        'companyId — из config.json (ozon.company_id), organisationId — ' +
-        'из сетевых запросов performance-api (x-adv-current-organisation).',
+      'Задайте window.__OZON_CABINET_CONFIG = {companyId, organisationId?}. ' +
+        'companyId — из config.json (ozon.company_id). ' +
+        'organisationId нужен для аналитики продвижения.',
     );
   }
 
-  const OZON = {
-    companyId,
-    organisationId,
-    financeHeaders: {
-      accept: 'application/json, text/plain, */*',
-      'x-app-type': 'sc',
-      'x-o3-app-name': 'seller-ui',
-      'x-o3-company-id': companyId,
-      'x-o3-language': 'ru',
-      'x-o3-page-type': 'finances-other',
-    },
-    performanceHeaders: {
-      accept: 'application/json, text/plain, */*',
-      'content-type': 'application/json',
-      'x-adv-current-organisation': organisationId,
-      'x-o3-app-name': 'performance-sc',
-      'x-o3-company-id': companyId,
-      'x-o3-language': 'ru',
-    },
+  const financeHeaders = {
+    accept: 'application/json, text/plain, */*',
+    'x-app-type': 'sc',
+    'x-o3-app-name': 'seller-ui',
+    'x-o3-company-id': companyId,
+    'x-o3-language': 'ru',
+    'x-o3-page-type': 'finances-other',
   };
+
+  const performanceHeaders = {
+    accept: 'application/json, text/plain, */*',
+    'content-type': 'application/json',
+    'x-o3-app-name': 'performance-sc',
+    'x-o3-company-id': companyId,
+    'x-o3-language': 'ru',
+  };
+  if (organisationId) {
+    performanceHeaders['x-adv-current-organisation'] = organisationId;
+  }
 
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-  const firstLastDay = (month) => {
+  // YYYY-MM → первое и последнее число месяца
+  const monthBounds = (month) => {
     const [y, m] = month.split('-').map(Number);
     const first = `${y}-${String(m).padStart(2, '0')}-01`;
     const lastObj = new Date(Date.UTC(y, m, 0));
@@ -107,47 +99,217 @@
     if (!pre.isConnected) document.body.appendChild(pre);
   };
 
-  window.__ozonPrice = {
-    OZON,
+  const fetchWithHeaders = async (url, opts = {}) => {
+    const headers = { ...financeHeaders, ...(opts.headers || {}) };
+    const r = await fetch(url, {
+      credentials: opts.credentials || 'include',
+      ...opts,
+      headers,
+    });
+    if (!r.ok) throw new Error(`HTTP ${r.status}: ${url}`);
+    return r;
+  };
 
-    /**
-     * Список справочных позаказных отчётов о реализации за период.
-     * GET /api/site/self-gateway/finance/documents/realization/reference
-     */
-    async listRealizationReference(from, to) {
-      const url =
-        '/api/site/self-gateway/finance/documents/realization/reference?from=' +
-        encodeURIComponent(from) +
-        '&to=' +
-        encodeURIComponent(to);
-      const r = await fetch(url, {
+  const fetchBytes = async (url, opts = {}) => {
+    const r = await fetchWithHeaders(url, opts);
+    return new Uint8Array(await r.arrayBuffer());
+  };
+
+  const fetchJson = async (url, opts = {}) => {
+    const r = await fetchWithHeaders(url, opts);
+    return await r.json();
+  };
+
+  const listRealizationReference = async (from, to) => {
+    const url =
+      '/api/site/self-gateway/finance/documents/realization/reference?from=' +
+      encodeURIComponent(from) +
+      '&to=' +
+      encodeURIComponent(to);
+    return await fetchJson(url);
+  };
+
+  /**
+   * Скачивает документ через self-reports API: ask → status → download.
+   * Возвращает Uint8Array.
+   *
+   * opts: {reportId, reportType, filename, language?, pollIntervalMs?, pollAttempts?}
+   */
+  const downloadSelfReport = async (opts) => {
+    const reportId = String(opts.reportId);
+    const reportType = opts.reportType;
+    const filename = opts.filename;
+    const language = opts.language || 'ru';
+    const pollIntervalMs = opts.pollIntervalMs || 700;
+    const pollAttempts = opts.pollAttempts || 60;
+    if (!reportId || !reportType || !filename) {
+      throw new Error(
+        'downloadSelfReport: нужны reportId, reportType и filename',
+      );
+    }
+
+    const query =
+      'report_type=' +
+      encodeURIComponent(reportType) +
+      '&language=' +
+      encodeURIComponent(language) +
+      '&filename=' +
+      encodeURIComponent(filename);
+
+    const ask = await fetch(
+      '/api/site/self-reports/api/reports/ask',
+      {
+        method: 'POST',
         credentials: 'include',
-        headers: OZON.financeHeaders,
-      });
-      if (!r.ok) throw new Error(`reference: HTTP ${r.status}`);
-      return await r.json();
+        headers: { ...financeHeaders, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          report_id: Number(reportId),
+          report_type: reportType,
+          language,
+          filename,
+        }),
+      },
+    );
+    if (!ask.ok) throw new Error(`ask: HTTP ${ask.status}`);
+
+    let status = '';
+    for (let i = 0; i < pollAttempts; i++) {
+      await sleep(pollIntervalMs);
+      const sr = await fetch(
+        `/api/site/self-reports/api/reports/${reportId}/status?${query}`,
+        { credentials: 'include', headers: financeHeaders },
+      );
+      const sj = await sr.json();
+      status = sj.status;
+      if (status === 'Ready' || status === 'Failed') break;
+    }
+    if (status !== 'Ready') {
+      throw new Error(`отчёт не готов: status=${status || 'unknown'}`);
+    }
+
+    // Важно: Ozon ждёт и filename, и file_name.
+    const dr = await fetch(
+      `/api/site/self-reports/api/reports/${reportId}/download?${query}&file_name=` +
+        encodeURIComponent(filename),
+      { credentials: 'include', headers: financeHeaders },
+    );
+    if (!dr.ok) throw new Error(`download: HTTP ${dr.status}`);
+    return new Uint8Array(await dr.arrayBuffer());
+  };
+
+  /**
+   * Складывает файлы в <pre id="ozdump"> с маркерами @@@FILE:имя@@@.
+   *
+   * files:
+   *   { "имя1.xlsx": Uint8Array, "имя2.pdf": Uint8Array }
+   *   или [{ name, bytes }, ...]
+   */
+  const dumpBytes = (files, elementId = 'ozdump') => {
+    let combined = '';
+    let count = 0;
+    const entries = Array.isArray(files)
+      ? files
+      : Object.entries(files || {}).map(([name, bytes]) => ({ name, bytes }));
+    for (const entry of entries) {
+      if (!entry || !entry.name || !entry.bytes) continue;
+      combined +=
+        `@@@FILE:${entry.name}@@@\n` +
+        `${bytesToBase64(entry.bytes)}\n`;
+      count += 1;
+    }
+    putPre(elementId, combined);
+    return { files: count, base64Length: combined.length };
+  };
+
+  /**
+   * Складывает JSON в <pre> в base64.
+   */
+  const dumpJson = (payload, elementId = 'promodump') => {
+    const bytes = new TextEncoder().encode(JSON.stringify(payload));
+    putPre(elementId, bytesToBase64(bytes));
+    return {
+      jsonBytes: bytes.length,
+      base64Length: getPreLength(elementId),
+    };
+  };
+
+  const getPreLength = (id) => {
+    const pre = document.getElementById(id);
+    return pre && pre.textContent ? pre.textContent.length : 0;
+  };
+
+  window.__ozonCabinet = {
+    ready: true,
+    config: { companyId, organisationId },
+    companyId,
+    organisationId,
+    financeHeaders,
+    performanceHeaders,
+    sleep,
+    monthBounds,
+    firstLastDay: monthBounds,
+    fetchBytes,
+    fetchJson,
+    fetchWithHeaders,
+    listRealizationReference,
+    downloadSelfReport,
+    dumpBytes,
+    dumpJson,
+    putPre,
+    bytesToBase64,
+  };
+
+  return 'window.__ozonCabinet готов';
+})();
+
+/*
+ * Ozon Seller → аналитика цен: расширение к общему слою ozon-cabinet.
+ *
+ * Перед запуском должны быть выполнены:
+ *   1. window.__OZON_CABINET_CONFIG = { companyId, organisationId };
+ *   2. scripts/bridge_core.js (создаёт window.__ozonCabinet).
+ *
+ * Файл scripts/ozon_price_bridge.js — это склейка bridge_core.js и этого
+ * расширения; его можно выполнить одним site_inject.
+ */
+(() => {
+  const cab = window.__ozonCabinet;
+  if (!cab) {
+    throw new Error(
+      'Сначала загрузите shared/ozon-cabinet/bridge_core.js ' +
+        '(создаёт window.__ozonCabinet)',
+    );
+  }
+
+  window.__ozonPrice = {
+    ready: true,
+    OZON: {
+      companyId: cab.companyId,
+      organisationId: cab.organisationId,
+      financeHeaders: cab.financeHeaders,
+      performanceHeaders: cab.performanceHeaders,
+    },
+
+    async listRealizationReference(from, to) {
+      return await cab.listRealizationReference(from, to);
     },
 
     /**
-     * Скачивает позаказные отчёты о реализации за перечисленные месяцы
-     * (YYYY-MM). Отчёты запрашиваются через self-reports API: ask → status
-     * → download. Результат: window.__oz[месяц] = Uint8Array,
+     * Скачивает позаказные отчёты о реализации за месяцы YYYY-MM.
+     * Результат: window.__oz[месяц] = Uint8Array,
      * window.__ozNames[месяц] = имя файла.
      */
     async downloadPerOrder(months, opts = {}) {
       const reportType =
         opts.reportType || 'RealizationReportByPostingBillingByExternalId';
-      const pollIntervalMs = opts.pollIntervalMs || 700;
-      const pollAttempts = opts.pollAttempts || 60;
       const results = [];
       window.__oz = window.__oz || {};
       window.__ozNames = window.__ozNames || {};
 
-      // Собираем документы по годам
       const docsByMonth = {};
       const years = [...new Set(months.map((m) => m.slice(0, 4)))];
       for (const year of years) {
-        const j = await this.listRealizationReference(
+        const j = await cab.listRealizationReference(
           `${year}-01-01`,
           `${year}-12-31`,
         );
@@ -167,11 +329,6 @@
         }
       }
 
-      const headers = {
-        ...OZON.financeHeaders,
-        'content-type': 'application/json',
-      };
-
       for (const month of months) {
         const doc = docsByMonth[month];
         if (!doc) {
@@ -180,57 +337,19 @@
         }
         try {
           const fileName = doc.file_name;
-          const query =
-            'report_type=' +
-            encodeURIComponent(reportType) +
-            '&language=ru&filename=' +
-            encodeURIComponent(fileName);
-
-          // 1) заказ генерации (без клика по кнопке в UI)
-          const ask = await fetch('/api/site/self-reports/api/reports/ask', {
-            method: 'POST',
-            credentials: 'include',
-            headers,
-            body: JSON.stringify({
-              report_id: Number(doc.id),
-              report_type: reportType,
-              language: 'ru',
-              filename: fileName,
-            }),
+          const bytes = await cab.downloadSelfReport({
+            reportId: doc.id,
+            reportType,
+            filename: fileName,
+            pollIntervalMs: opts.pollIntervalMs,
+            pollAttempts: opts.pollAttempts,
           });
-          if (!ask.ok) throw new Error(`ask: HTTP ${ask.status}`);
-
-          // 2) ожидание Ready
-          let status = '';
-          for (let i = 0; i < pollAttempts; i++) {
-            await sleep(pollIntervalMs);
-            const sr = await fetch(
-              `/api/site/self-reports/api/reports/${doc.id}/status?${query}`,
-              { credentials: 'include', headers: OZON.financeHeaders },
-            );
-            const sj = await sr.json();
-            status = sj.status;
-            if (status === 'Ready' || status === 'Failed') break;
-          }
-          if (status !== 'Ready') {
-            results.push({ month, status, error: 'отчёт не готов' });
-            continue;
-          }
-
-          // 3) скачивание (важно: Ozon ждёт и filename, и file_name)
-          const dr = await fetch(
-            `/api/site/self-reports/api/reports/${doc.id}/download?${query}&file_name=` +
-              encodeURIComponent(fileName),
-            { credentials: 'include', headers: OZON.financeHeaders },
-          );
-          if (!dr.ok) throw new Error(`download: HTTP ${dr.status}`);
-          const buf = await dr.arrayBuffer();
-          window.__oz[month] = new Uint8Array(buf);
+          window.__oz[month] = bytes;
           window.__ozNames[month] = fileName;
           results.push({
             month,
-            status: dr.status,
-            size: buf.byteLength,
+            status: 200,
+            size: bytes.length,
             fileName,
           });
         } catch (e) {
@@ -241,21 +360,22 @@
     },
 
     /**
-     * Аналитика продвижения Ozon: расходы инструмента «Оплата за клик»
-     * по SKU за каждый месяц (GROUP_BY_SKU, PROMOTION_TYPE_COST_PER_CLICK).
+     * Аналитика «Оплата за клик» по SKU за каждый месяц.
      * Результат: window.__promo[месяц] = { month, rows, total }.
-     *
-     * В rows: sku, name, expenses, clicks, views, orders, sales
-     * (sales — «Продажи в продвижении, ₽»), drr — в процентах.
      */
     async fetchPpc(months, opts = {}) {
+      if (!cab.organisationId) {
+        throw new Error(
+          'Для аналитики нужен organisationId в window.__OZON_CABINET_CONFIG',
+        );
+      }
       const pageSize = opts.pageSize || 100;
-      const reportType = 'PROMOTION_TYPE_COST_PER_CLICK';
+      const promotionType = 'PROMOTION_TYPE_COST_PER_CLICK';
       window.__promo = window.__promo || {};
       const results = [];
 
       for (const month of months) {
-        const { first, last } = firstLastDay(month);
+        const { first, last } = cab.monthBounds(month);
         const all = [];
         try {
           let page = 1;
@@ -263,7 +383,7 @@
           while (page <= 100) {
             const body = {
               filters: {
-                promotionTypes: [reportType],
+                promotionTypes: [promotionType],
                 dateBoundsFormatted: {
                   from: `${first}T00:00:00+03:00`,
                   to: `${last}T23:59:59+03:00`,
@@ -282,7 +402,7 @@
               {
                 method: 'POST',
                 credentials: 'include',
-                headers: OZON.performanceHeaders,
+                headers: cab.performanceHeaders,
                 body: JSON.stringify(body),
               },
             );
@@ -299,7 +419,6 @@
             page += 1;
           }
 
-          // агрегируем по SKU
           const bySku = {};
           for (const o of all) {
             const sku = o.subname;
@@ -323,20 +442,18 @@
           }
           const rows = Object.values(bySku);
           for (const row of rows) {
-            row.drr = row.sales > 0 ? (row.expenses / row.sales) * 100 : null;
+            row.drr =
+              row.sales > 0 ? (row.expenses / row.sales) * 100 : null;
           }
-          window.__promo[month] = {
-            month,
-            rows,
-            total,
-          };
+          window.__promo[month] = { month, rows, total };
           results.push({
             month,
             rows: rows.length,
             total,
-            expenses: Math.round(
-              rows.reduce((a, b) => a + b.expenses, 0) * 100,
-            ) / 100,
+            expenses:
+              Math.round(
+                rows.reduce((a, b) => a + b.expenses, 0) * 100,
+              ) / 100,
           });
         } catch (e) {
           results.push({ month, error: String(e) });
@@ -345,29 +462,21 @@
       return results;
     },
 
-    /**
-     * Складывает все скачанные байты в <pre id="ozdump"> с маркерами
-     * @@@FILE:имя@@@ для scripts/ozon_decode_batch.py.
-     */
     dumpBytes(months) {
-      let combined = '';
+      const files = {};
       for (const month of months) {
         const arr = window.__oz && window.__oz[month];
         if (!arr) continue;
-        const lastDay = firstLastDay(month).last.replace(/-/g, '');
+        const lastDay = cab.monthBounds(month).last.replace(/-/g, '');
         const name =
           (window.__ozNames && window.__ozNames[month]) ||
           `Позаказный отчет о реализации_${lastDay}.xlsx`;
-        combined += `@@@FILE:${name}@@@\n${bytesToBase64(arr)}\n`;
+        files[name] = arr;
       }
-      putPre('ozdump', combined);
-      return { months: months.length, base64Length: combined.length };
+      const out = cab.dumpBytes(files, 'ozdump');
+      return { months: months.length, base64Length: out.base64Length };
     },
 
-    /**
-     * Складывает window.__promo в JSON и base64 в <pre id="promodump">.
-     * Для scripts/ozon_decode_capture.py --id promodump.
-     */
     dumpPromoJson() {
       const payload = {
         source:
@@ -377,11 +486,10 @@
         exported_at: new Date().toISOString(),
         months: window.__promo || {},
       };
-      const bytes = new TextEncoder().encode(JSON.stringify(payload));
-      putPre('promodump', bytesToBase64(bytes));
+      const out = cab.dumpJson(payload, 'promodump');
       return {
         months: Object.keys(payload.months).length,
-        jsonLength: bytes.length,
+        jsonLength: out.jsonBytes,
       };
     },
   };

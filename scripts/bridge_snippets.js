@@ -1,101 +1,84 @@
 /*
- * JS-сниппеты для site_inject (мост к Chrome).
+ * Ozon Seller: примеры JS для site_inject (общие функции — bridge_core.js).
  *
- * Зачем: site_inject обрезает длинные ответы, а base64-строка XLSX/PDF
- * длиннее ~4 КБ. Поэтому байты складываются в window.__oz, затем base64
- * кладётся в DOM (<pre id="ozdump">), а site_capture сохраняет DOM в файл
- * на диске. После этого scripts/ozon_decode_capture.py восстанавливает файл.
+ * Перед использованием:
+ *   1. window.__OZON_CABINET_CONFIG = {
+ *        companyId: '<ozon.company_id из config.json>',
+ *      };
+ *   2. В site_inject выполнить shared/ozon-cabinet/bridge_core.js
+ *      (или scripts/bridge_core.js рядом с навыком).
+ *   3. Выполнять нужные сниппеты ниже.
  *
- * Важно:
- *   - site_inject выполняется в контексте страницы, поэтому fetch идёт с
- *     куками и заголовками страницы;
- *   - Ozon требует x-o3-company-id и x-app-type (см. ниже);
- *   - диалог сохранения Chrome можно отменять — мы не используем загрузку
- *     браузером, а забираем ответ через fetch.
+ * Никаких кнопок «Скачать» в интерфейсе Ozon: только fetch/XHR и
+ * site_capture. Подробности — reference.md и reference-cabinet.md.
  */
 
-// 1. Забрать бинарный документ и положить в window.__oz
-// URL и ключ подставьте свои. ID обычно виден в site_network после клика.
+// 1. Скачать self-report по ID (отчёт о реализации, выкуп и т. п.)
+//    ID и report_type бери из window.__MODULE_STATE__ / __INITIAL_STATE__
+//    или из site_network.
 (async () => {
-  const key = 'document'; // произвольный ключ
-  const url = '/api/site/.../download'; // полный путь из site_network
-  const headers = {
-    accept: 'application/json, text/plain, */*',
-    'x-app-type': 'sc',
-    'x-o3-app-name': 'seller-ui',
-    'x-o3-company-id': 'YOUR_COMPANY_ID', // значение из config.json → ozon.company_id
-    'x-o3-language': 'ru',
-    'x-o3-page-type': 'finances-other',
-  };
-  const r = await fetch(url, { credentials: 'include', headers });
-  const b = await r.arrayBuffer();
+  const bytes = await window.__ozonCabinet.downloadSelfReport({
+    reportId: '1234567890',
+    reportType: 'RealizationReportGeneralBillingByExternalId',
+    filename: 'Отчет о реализации товара_YYYYMMDD.xlsx',
+  });
   window.__oz = window.__oz || {};
-  window.__oz[key] = new Uint8Array(b);
+  window.__oz['realization'] = bytes;
   return {
-    key,
-    status: r.status,
-    size: b.byteLength,
-    disposition: r.headers.get('content-disposition'),
-    type: r.headers.get('content-type'),
+    key: 'realization',
+    size: bytes.length,
   };
 })();
 
-// 2а. Подготовить DOM для site_capture (весь файл одним base64)
-(() => {
+// 2. Скачать произвольный документ по URL из site_network / __MODULE_STATE__
+//    (выкупы, компенсации, взаиморасчёты, лояльность партнёров и т. д.)
+(async () => {
   const key = 'document';
-  const d = window.__oz[key];
-  let bin = '';
-  for (let i = 0; i < d.length; i += 0x8000) {
-    bin += String.fromCharCode.apply(null, d.subarray(i, i + 0x8000));
-  }
-  const pre = document.getElementById('ozdump') || document.createElement('pre');
-  pre.id = 'ozdump';
-  pre.style.display = 'none';
-  pre.textContent = btoa(bin);
-  if (!pre.isConnected) document.body.appendChild(pre);
-  return { key, base64Length: pre.textContent.length, size: d.length };
-})();
-// Затем: site_capture selector="#ozdump" maxNodes=5 settleMs=0 dir="ozdumpX"
-// Затем: python scripts/ozon_decode_capture.py <dom.html> <output.xlsx>
-
-// 2б. Если файл очень большой: вернуть часть base64 по смещению
-// (полезно, если site_capture недоступен). 2000 байт = ~2668 символов.
-(() => {
-  const key = 'document';
-  const offset = 0;
-  const len = 2000;
-  const d = window.__oz[key];
-  const part = d.subarray(offset, offset + len);
-  let bin = '';
-  for (let i = 0; i < part.length; i += 0x8000) {
-    bin += String.fromCharCode.apply(null, part.subarray(i, i + 0x8000));
-  }
-  return { offset, len: part.length, total: d.length, b64: btoa(bin) };
+  const url = '/api/site/.../download'; // подставь полный путь
+  const bytes = await window.__ozonCabinet.fetchBytes(url);
+  window.__oz = window.__oz || {};
+  window.__oz[key] = bytes;
+  return { key, size: bytes.length };
 })();
 
-// 3. Убрать временный элемент
+// 3. Подготовить несколько файлов к site_capture:
+//    байты -> base64 с маркерами @@@FILE:имя@@@ в <pre id="ozdump">
+(() => {
+  const names = {
+    realization: 'Отчет о реализации товара_YYYYMMDD.xlsx',
+  };
+  const files = {};
+  for (const [key, name] of Object.entries(names)) {
+    const bytes = window.__oz && window.__oz[key];
+    if (bytes) files[name] = bytes;
+  }
+  return window.__ozonCabinet.dumpBytes(files, 'ozdump');
+})();
+
+// 4. Положить JSON в <pre id="promodump"> (для отладки/выгрузки)
+(() => {
+  const payload = { note: 'пример', data: window.__oz || {} };
+  return window.__ozonCabinet.dumpJson(payload, 'promodump');
+})();
+
+// 5. Список справочных отчётов о реализации за год
+(async () => {
+  const j = await window.__ozonCabinet.listRealizationReference(
+    '2025-01-01',
+    '2025-12-31',
+  );
+  return (j.documents || []).map((d) => ({
+    id: d.id,
+    date: d.date,
+    name: d.name,
+    fileName: d.file_name,
+    type: d.document_type && d.document_type.code,
+  }));
+})();
+
+// 6. Убрать временный элемент из DOM
 (() => {
   document.getElementById('ozdump')?.remove();
+  document.getElementById('promodump')?.remove();
   return 'cleaned';
 })();
-
-/*
- * Разведанные эндпоинты Ozon (ID меняются, ищите в site_network):
- *
- * Отчёт о реализации (через self-reports):
- *   GET /api/site/self-reports/api/reports/{id}/download?report_type=RealizationReportGeneralBillingByExternalId&language=ru&filename=...
- *
- * Выкупы маркетплейсом:
- *   GET /api/site/billing-buyout-reports/api/buyout/documents/v2/realization-report/{id}/download
- *   GET /api/site/billing-buyout-reports/api/buyout/documents/v2/cancellation-report/{id}/download
- *   GET /api/site/billing-buyout-reports/api/buyout/documents/v2/upd2/{id}/download
- *
- * Отчёт о взаиморасчётах (analyticalReports):
- *   GET /api/site/erpmp-reports/api/reports/{id}/download?file_name=...&language=ru&report_sys_name=DocumentRealizationReportCommissionMutualSettlement
- *
- * Отчёт по механикам лояльности партнёров (analyticalReports):
- *   GET /api/site/self-realization-report/api/reports/{companyId}/coinvestment/details/download?reportId={id}&type=CoinvestmentDetailsReportByExternalId&language=ru
- *
- * Проверка отсутствия/наличия "Акт о премии за расчёты баллами" и отчётов
- * о компенсациях: раздел Финансы → Документы → Компенсации и прочие начисления.
- */
