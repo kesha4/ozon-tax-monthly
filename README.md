@@ -17,7 +17,9 @@
   заголовки и итоги и пишут предупреждения в `warnings`.
 - **Сниппеты для браузерного моста DSH** (опционально): скачивание файлов через
   `fetch` и DOM-снимок, без диалога сохранения Chrome.
-- **Навык DSH** `ozon-tax-monthly` в папке `skill/`.
+- **Анализ реальных цен и продвижения**: медиана, 25/75/90-й процентили, IQR,
+  отметка «Оплата за клик» и ДРР по артикулам; XLSX по месяцам и за год.
+- **Навыки DSH** `ozon-tax-monthly` и `ozon-price-percentiles` в папке `skill/`.
 
 ## Требования
 
@@ -52,6 +54,7 @@ Copy-Item config.example.json config.json
 | `contract.number`, `contract.date` | Номер и дата договора |
 | `ozon.legal_entity`, `ozon.legal_entity_inn` | Юрлицо Ozon и его ИНН |
 | `ozon.company_id` | ID кабинета продавца для браузерных сниппетов |
+| `ozon.organisation_id` | ID организации в рекламном кабинете (для аналитики «Оплата за клик»; виден в `performance-api`) |
 
 Пример:
 
@@ -66,7 +69,8 @@ Copy-Item config.example.json config.json
   "ozon": {
     "legal_entity": "ООО «Интернет Решения»",
     "legal_entity_inn": "7704217370",
-    "company_id": "0000000"
+    "company_id": "0000000",
+    "organisation_id": "0000000"
   }
 }
 ```
@@ -123,6 +127,24 @@ python scripts\ozon_analyze_year.py `
 `--months` ограничивает месяцы, `--exclude-period` исключает уже закрытые
 периоды (например, если месяц уже проводился отдельным чеком).
 
+## Анализ реальных цен и «Оплата за клик»
+
+```powershell
+python scripts\ozon_price_percentiles.py `
+  --start-month 2025-12 `
+  --end-month 2026-11 `
+  --reports-dir "Документы Ozon" `
+  --promo-json "Анализ цен Ozon\data\ozon_promo_ppc_2025-12_2026-11.json" `
+  --out "Анализ цен Ozon\Анализ цен Ozon 2025-12_2026-11.xlsx"
+```
+
+Скрипт читает позаказные отчёты о реализации (или помесячные «Отчет о реализации
+товара»), считает медиану, 25/75/90-й процентили по фактическим ценам с учётом
+количества, добавляет расход «Оплаты за клик» и ДРР. Результат — XLSX с 12
+месячными листами, годовым листом и листом «Памятка». Подробная методика,
+источники и команды выгрузки — в навыке `skill\ozon-price-percentiles\`
+(`README.md`, `methodology.md`, `reference.md`).
+
 ## Формат ответа для «Мой налог»
 
 Таблица чеков:
@@ -155,6 +177,9 @@ Chrome открывает диалог сохранения. URL берите и
 │   ├── ozon_config.py
 │   ├── ozon_analyze.py
 │   ├── ozon_analyze_year.py
+│   ├── ozon_price_percentiles.py
+│   ├── ozon_price_bridge.js
+│   ├── ozon_price_store_reports.py
 │   ├── ozon_decode_capture.py
 │   ├── ozon_decode_batch.py
 │   ├── ozon_dump_xlsx.py
@@ -163,10 +188,19 @@ Chrome открывает диалог сохранения. URL берите и
 │   ├── bridge_snippets.js
 │   └── README.md
 ├── skill/
-│   └── ozon-tax-monthly/
+│   ├── ozon-tax-monthly/
+│   │   ├── SKILL.md
+│   │   ├── reference.md
+│   │   └── methodology.md
+│   └── ozon-price-percentiles/
 │       ├── SKILL.md
+│       ├── README.md
 │       ├── reference.md
-│       └── methodology.md
+│       ├── methodology.md
+│       ├── config.example.json
+│       ├── requirements.txt
+│       ├── LICENSE
+│       └── scripts/
 └── README.md
 ```
 

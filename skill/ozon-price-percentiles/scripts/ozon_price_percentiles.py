@@ -1,0 +1,1248 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+Ozon: медиана, 25/75/90-й процентили реальных цен продаж по артикулам,
+отметка продвижения «Оплата за клик» и ДРР по месяцам и за 12 месяцев.
+
+Источник цен:
+    «Позаказный отчет о реализации_YYYYMMDD.xlsx» (или «Отчет о реализации товара»)
+    из Ozon Seller → Финансы → Документы → Отчёты о реализации → Справочные.
+    В отчёте берётся колонка «Цена реализации, руб.» из блока «Реализовано».
+Источник рекламы:
+    JSON, сохранённый из Ozon Seller → Продвижение → Аналитика продвижения
+    (POST /performance-api/seller-api/adv-performance-adrev/adrev/v1/stats,
+     groupBy=GROUP_BY_SKU, promotionTypes=[PROMOTION_TYPE_COST_PER_CLICK]).
+
+Пример:
+    python scripts/ozon_price_percentiles.py
+    python scripts/ozon_price_percentiles.py \
+        --reports-dir "Документы Ozon" \
+        --promo-json "Анализ цен Ozon/data/ozon_promo_ppc_2025-12_2026-11.json" \
+        --out "Анализ цен Ozon/Анализ цен Ozon 2025-12_2026-11.xlsx"
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import re
+import sys
+from collections import Counter, defaultdict
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Iterable
+
+import openpyxl
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.utils import get_column_letter
+
+ROOT = Path.cwd()
+
+DEFAULT_REPORTS_DIR = ROOT / "Документы Ozon"
+OUTPUT_DIR = ROOT / "Анализ цен Ozon"
+PROMO_DIR = OUTPUT_DIR / "data"
+
+REPORT_GLOBS = (
+    "Позаказный отчет о реализации*.xlsx",
+    "Отчет о реализации товара*.xlsx",
+)
+
+MONTH_NAMES_RU = {
+    1: "январь",
+    2: "февраль",
+    3: "март",
+    4: "апрель",
+    5: "май",
+    6: "июнь",
+    7: "июль",
+    8: "август",
+    9: "сентябрь",
+    10: "октябрь",
+    11: "ноябрь",
+    12: "декабрь",
+}
+
+
+# ---------------------------------------------------------------------------
+# Вспомогательные функции
+# ---------------------------------------------------------------------------
+
+
+def month_range(start: str, end: str) -> list[str]:
+    """Список месяцев YYYY-MM от start до end включительно."""
+    sm, em = parse_month(start), parse_month(end)
+    if em < sm:
+        raise ValueError("Конечный месяц раньше начального")
+    out: list[str] = []
+    y, m = sm
+    while (y, m) <= em:
+        out.append(f"{y:04d}-{m:02d}")
+        m += 1
+        if m == 13:
+            y, m = y + 1, 1
+    return out
+
+
+def parse_month(s: str) -> tuple[int, int]:
+    m = re.fullmatch(r"(\d{4})-(\d{2})", s.strip())
+    if not m:
+        raise ValueError(f"Месяц должен быть в формате YYYY-MM: {s!r}")
+    y, mm = int(m.group(1)), int(m.group(2))
+    if not 1 <= mm <= 12:
+        raise ValueError(f"Некорректный месяц: {s!r}")
+    return y, mm
+
+
+def default_period(today: datetime | None = None) -> tuple[str, str]:
+    """Период по умолчанию: 12 полных месяцев до предыдущего календарного.
+
+    Например, если сегодня 2026-12-19, возвращается ('2025-12', '2026-11').
+    """
+    today = today or datetime.now()
+    y, m = today.year, today.month
+    if m == 1:
+        end_y, end_m = y - 1, 12
+    else:
+        end_y, end_m = y, m - 1
+    start_y, start_m = end_y, end_m - 11
+    while start_m <= 0:
+        start_m += 12
+        start_y -= 1
+    return f"{start_y:04d}-{start_m:02d}", f"{end_y:04d}-{end_m:02d}"
+
+
+def month_human(month: str) -> str:
+    y, m = parse_month(month)
+    return f"{MONTH_NAMES_RU[m]} {y}"
+
+
+def month_period(month: str) -> tuple[str, str]:
+    y, m = parse_month(month)
+    if m == 12:
+        end = datetime(y, 12, 31)
+    else:
+        end = datetime(y, m + 1, 1)
+        end = datetime.fromordinal(end.toordinal() - 1)
+    start = datetime(y, m, 1)
+    return start.strftime("%d.%m.%Y"), end.strftime("%d.%m.%Y")
+
+
+def clean_text(v: Any) -> str:
+    if v is None:
+        return ""
+    return str(v).replace("\xa0", " ").strip()
+
+
+def norm_id(v: Any) -> str:
+    if v is None:
+        return ""
+    if isinstance(v, float) and v.is_integer():
+        return str(int(v))
+    return str(v).strip()
+
+
+def to_num(v: Any) -> float | None:
+    if v is None:
+        return None
+    if isinstance(v, bool):
+        return float(v)
+    if isinstance(v, (int, float)):
+        return float(v)
+    s = clean_text(v).replace(" ", "").replace("\xa0", "").replace(",", ".")
+    if not s:
+        return None
+    try:
+        return float(s)
+    except ValueError:
+        return None
+
+
+def percentile_linear(sorted_values: list[float], p: float) -> float | None:
+    """Процентиль с линейной интерполяцией (метод numpy.percentile(..., method='linear'))."""
+    n = len(sorted_values)
+    if n == 0:
+        return None
+    if n == 1:
+        return sorted_values[0]
+    rank = (n - 1) * (p / 100.0)
+    lo = math.floor(rank)
+    hi = math.ceil(rank)
+    if lo == hi:
+        return sorted_values[lo]
+    return sorted_values[lo] + (sorted_values[hi] - sorted_values[lo]) * (rank - lo)
+
+
+def price_metrics(prices: list[float]) -> dict[str, float | None]:
+    if not prices:
+        return {"median": None, "p25": None, "p75": None, "iqr": None, "p90": None}
+    values = sorted(prices)
+    p25 = percentile_linear(values, 25)
+    median = percentile_linear(values, 50)
+    p75 = percentile_linear(values, 75)
+    p90 = percentile_linear(values, 90)
+    iqr = (p75 - p25) if p25 is not None and p75 is not None else None
+    return {
+        "median": round(median, 2) if median is not None else None,
+        "p25": round(p25, 2) if p25 is not None else None,
+        "p75": round(p75, 2) if p75 is not None else None,
+        "iqr": round(iqr, 2) if iqr is not None else None,
+        "p90": round(p90, 2) if p90 is not None else None,
+    }
+
+
+def safe_ratio(num: float, denom: float) -> float | None:
+    """Доля (0..1); None, если знаменатель не положительный."""
+    if denom is None or denom <= 0:
+        return None
+    return num / denom
+
+
+# ---------------------------------------------------------------------------
+# Чтение отчёта о реализации
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class SaleRow:
+    article: str
+    sku: str
+    name: str
+    sale_qty: float
+    sale_price: float | None
+    sale_amount: float
+    return_qty: float
+    return_price: float | None
+    return_amount: float
+
+
+@dataclass
+class Report:
+    path: Path
+    report_no: str = ""
+    report_date: str = ""
+    period_text: str = ""
+    period_start: str = ""
+    period_end: str = ""
+    rows: list[SaleRow] = field(default_factory=list)
+
+
+def find_report_file(reports_dir: Path, month: str) -> Path | None:
+    """Ищет отчёт за месяц в структуре reports_dir/YYYY-MM или reports_dir/YYYY/MM."""
+    y, m = parse_month(month)
+    dirs = [reports_dir / f"{y:04d}-{m:02d}", reports_dir / f"{y:04d}" / f"{m:02d}"]
+    candidates: list[Path] = []
+    for d in dirs:
+        if not d.is_dir():
+            continue
+        for pattern in REPORT_GLOBS:
+            candidates.extend(sorted(d.glob(pattern)))
+    # убираем дубли, сохраняя порядок
+    candidates = list(dict.fromkeys(candidates))
+    if not candidates:
+        return None
+    per_order = [p for p in candidates if "Позаказный" in p.name]
+    monthly = [p for p in candidates if "Отчет о реализации товара" in p.name]
+    pool = per_order or monthly
+    if len(pool) > 1:
+        print(
+            f"ВНИМАНИЕ: за {month} найдено несколько отчётов, беру первый: "
+            f"{pool[0].name}",
+            file=sys.stderr,
+        )
+    return pool[0]
+
+
+def read_report(path: Path) -> Report:
+    wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
+    try:
+        ws = wb.worksheets[0]
+        rows = list(ws.iter_rows(values_only=True))
+    finally:
+        wb.close()
+
+    rep = Report(path=path)
+
+    # Метаданные: номер, дата, период
+    for r in rows[:8]:
+        for cell in r:
+            s = clean_text(cell)
+            if not s:
+                continue
+            if s.startswith("Отчет о реализации") and "№" in s:
+                m = re.search(r"№\s*(\d+)\s*от\s*([0-9.]+)", s)
+                if m:
+                    rep.report_no = m.group(1)
+                    rep.report_date = m.group(2)
+            if "Реализация товаров за период" in s:
+                rep.period_text = s
+                m = re.search(r"с\s*([0-9.]+)\s*по\s*([0-9.]+)", s)
+                if m:
+                    rep.period_start, rep.period_end = m.group(1), m.group(2)
+
+    # Заголовок: строка с «Артикул»/«SKU», затем строка с «Цена реализации, руб.»
+    name_header_idx: int | None = None
+    for i, r in enumerate(rows[:40]):
+        vals = [clean_text(c) for c in r]
+        if "Артикул" in vals and "SKU" in vals:
+            name_header_idx = i
+            break
+    if name_header_idx is None:
+        raise ValueError(f"{path.name}: не найдена строка заголовка «Артикул» / «SKU»")
+
+    header_idx: int | None = None
+    for i in range(name_header_idx, min(len(rows), name_header_idx + 5)):
+        vals = [clean_text(c) for c in rows[i]]
+        if "Цена реализации, руб." in vals and "Реализовано на сумму, руб." in vals:
+            header_idx = i
+            break
+    if header_idx is None:
+        raise ValueError(
+            f"{path.name}: не найдена строка заголовка «Цена реализации, руб.» / "
+            "«Реализовано на сумму, руб.»"
+        )
+
+    name_header = [clean_text(c) for c in rows[name_header_idx]]
+    header = [clean_text(c) for c in rows[header_idx]]
+
+    def idx_of(vals: list[str], name: str) -> int:
+        try:
+            return vals.index(name)
+        except ValueError:
+            raise ValueError(f"{path.name}: не найдена колонка {name!r}")
+
+    article_idx = idx_of(name_header, "Артикул")
+    sku_idx = idx_of(name_header, "SKU")
+    name_idx = idx_of(name_header, "Название товара")
+
+    sale_amount_idx = idx_of(header, "Реализовано на сумму, руб.")
+    return_amount_idx = idx_of(header, "Возвращено на сумму, руб.")
+
+    def first_between(name: str, start: int, end: int | None = None) -> int:
+        stop = len(header) if end is None else end
+        for i in range(start + 1, stop):
+            if header[i] == name:
+                return i
+        raise ValueError(
+            f"{path.name}: не найдена колонка {name!r} в ожидаемом блоке "
+            f"(после индекса {start}, до {stop})"
+        )
+
+    sale_qty_idx = first_between("Кол-во", sale_amount_idx, return_amount_idx)
+    sale_price_idx = first_between(
+        "Цена реализации, руб.", sale_amount_idx, return_amount_idx
+    )
+    return_qty_idx = first_between("Кол-во", return_amount_idx)
+    return_price_idx = first_between("Цена реализации, руб.", return_amount_idx)
+
+    # Строки данных: начинаются с числового № п/п, заканчиваются итоговой строкой.
+    started = False
+    for r in rows[header_idx + 1 :]:
+        if not r:
+            continue
+        first = r[0] if len(r) > 0 else None
+        is_numbered = isinstance(first, (int, float)) or (
+            isinstance(first, str) and first.strip().isdigit()
+        )
+        if is_numbered:
+            started = True
+            def cell(idx: int) -> Any:
+                return r[idx] if idx < len(r) else None
+
+            article = clean_text(cell(article_idx))
+            sku = norm_id(cell(sku_idx))
+            if not article or not sku:
+                continue
+            sale_qty = to_num(cell(sale_qty_idx)) or 0.0
+            sale_price = to_num(cell(sale_price_idx))
+            sale_amount = to_num(cell(sale_amount_idx)) or 0.0
+            return_qty = to_num(cell(return_qty_idx)) or 0.0
+            return_price = to_num(cell(return_price_idx))
+            return_amount = to_num(cell(return_amount_idx)) or 0.0
+            rep.rows.append(
+                SaleRow(
+                    article=article,
+                    sku=sku,
+                    name=clean_text(cell(name_idx)),
+                    sale_qty=sale_qty,
+                    sale_price=sale_price,
+                    sale_amount=sale_amount,
+                    return_qty=return_qty,
+                    return_price=return_price,
+                    return_amount=return_amount,
+                )
+            )
+        else:
+            text = " ".join(clean_text(x) for x in r if x is not None)
+            if started and (
+                "Итого" in text or "Всего" in text or "М.П." in text
+            ):
+                break
+
+    if not rep.rows:
+        raise ValueError(f"{path.name}: не найдено строк с продажами")
+
+    return rep
+
+
+# ---------------------------------------------------------------------------
+# Данные
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class SkuInfo:
+    articles: Counter = field(default_factory=Counter)
+    names: dict[str, str] = field(default_factory=dict)  # month -> name
+    promo_names: dict[str, str] = field(default_factory=dict)
+
+
+EMPTY_STATS = {
+    "prices": [],
+    "qty": 0.0,
+    "gross": 0.0,
+    "returns": 0.0,
+    "sale_rows": 0,
+}
+
+
+def read_promo_json(path: Path) -> dict[str, Any]:
+    with path.open("r", encoding="utf-8") as f:
+        data = json.load(f)
+    if "months" not in data or not isinstance(data["months"], dict):
+        raise ValueError(f"{path}: ожидается объект с ключом 'months'")
+    return data
+
+
+def normalize_promo_month(raw: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Агрегирует строки промо по SKU (на случай дублей)."""
+    out: dict[str, dict[str, Any]] = {}
+    for r in raw.get("rows", []):
+        sku = norm_id(r.get("sku"))
+        if not sku:
+            continue
+        cur = out.setdefault(
+            sku,
+            {
+                "sku": sku,
+                "name": clean_text(r.get("name")),
+                "expenses": 0.0,
+                "clicks": 0.0,
+                "views": 0.0,
+                "orders": 0.0,
+                "sales": 0.0,
+            },
+        )
+        if not cur["name"] and r.get("name"):
+            cur["name"] = clean_text(r.get("name"))
+        for key in ("expenses", "clicks", "views", "orders", "sales"):
+            cur[key] += to_num(r.get(key)) or 0.0
+    return out
+
+
+def promo_used(row: dict[str, Any] | None) -> bool:
+    """Товар присутствует в отчёте «Оплата за клик» с ненулевой активностью.
+
+    Учитываем показы, клики, расход, заказы и продажи: Ozon иногда отдаёт
+    строку только с атрибутированными продажами без кликов и расхода.
+    """
+    if not row:
+        return False
+    return any(
+        (row.get(key) or 0) > 0
+        for key in ("expenses", "clicks", "views", "orders", "sales")
+    )
+
+
+# ---------------------------------------------------------------------------
+# Оформление XLSX
+# ---------------------------------------------------------------------------
+
+FILL_TITLE = PatternFill("solid", fgColor="1F4E78")
+FILL_ID = PatternFill("solid", fgColor="1F4E78")
+FILL_PRICE = PatternFill("solid", fgColor="1F6F6B")
+FILL_PROMO = PatternFill("solid", fgColor="7F6000")
+FILL_REVENUE = PatternFill("solid", fgColor="375623")
+FILL_TOTAL = PatternFill("solid", fgColor="DDEBF7")
+FILL_YES = PatternFill("solid", fgColor="C6EFCE")
+FONT_TITLE = Font(bold=True, size=14, color="FFFFFF")
+FONT_HEADER = Font(bold=True, size=10, color="FFFFFF")
+FONT_NOTE = Font(italic=True, size=9, color="404040")
+FONT_TOTAL = Font(bold=True, size=10)
+FONT_YES = Font(bold=True, color="006100")
+FONT_NORMAL = Font(size=10)
+THIN = Side(style="thin", color="BFBFBF")
+BORDER = Border(left=THIN, right=THIN, top=THIN, bottom=THIN)
+TOTAL_BORDER = Border(
+    left=THIN, right=THIN, top=Side(style="double", color="808080"), bottom=THIN
+)
+
+HEADER_ROW = 5
+DATA_START_ROW = HEADER_ROW + 1
+
+# (ключ, заголовок, ширина, формат, тип)
+COMMON_COLS = [
+    ("article", "Артикул", 14, None, "id"),
+    ("name", "Название товара", 60, None, "id"),
+    ("sku", "SKU", 14, None, "id"),
+]
+PRICE_COLS = [
+    ("qty", "Продано, шт", 11, "#,##0", "price"),
+    ("median", "Медиана цены, ₽", 14, "#,##0.00", "price"),
+    ("p25", "25-й процентиль, ₽", 14, "#,##0.00", "price"),
+    ("p75", "75-й процентиль, ₽", 14, "#,##0.00", "price"),
+    ("iqr", "Межквартильный размах (P75−P25), ₽", 20, "#,##0.00", "price"),
+    ("p90", "90-й процентиль, ₽", 14, "#,##0.00", "price"),
+]
+MONTH_PROMO_COLS = [
+    ("promo_used", "Оплата за клик использовалась", 18, None, "promo"),
+    ("ad_expenses", "Расход на оплату за клик, ₽", 16, "#,##0.00", "promo"),
+    ("clicks", "Клики, шт", 11, "#,##0", "promo"),
+    ("views", "Показы, шт", 11, "#,##0", "promo"),
+    ("promo_sales", "Продажи в продвижении, ₽", 16, "#,##0.00", "promo"),
+]
+YEAR_PROMO_COLS = [
+    ("promo_used", "Оплата за клик использовалась за 12 мес", 20, None, "promo"),
+    ("months_used", "Месяцев с «Оплатой за клик»", 13, "#,##0", "promo"),
+    ("ad_expenses", "Расход на оплату за клик за 12 мес, ₽", 17, "#,##0.00", "promo"),
+    ("clicks", "Клики, шт", 11, "#,##0", "promo"),
+    ("views", "Показы, шт", 11, "#,##0", "promo"),
+    ("promo_sales", "Продажи в продвижении за 12 мес, ₽", 17, "#,##0.00", "promo"),
+]
+REVENUE_COLS = [
+    ("net_revenue", "Выручка нетто, ₽", 16, "#,##0.00", "revenue"),
+    ("drr", "ДРР (расход / выручка нетто), %", 18, "0.00%", "revenue"),
+    ("drr_ozon", "ДРР Ozon (расход / продажи в продвижении), %", 21, "0.00%", "revenue"),
+]
+
+MONTH_COLS = COMMON_COLS + PRICE_COLS + MONTH_PROMO_COLS + REVENUE_COLS
+YEAR_COLS = COMMON_COLS + [
+    ("qty", "Продано за 12 мес, шт", 12, "#,##0", "price"),
+    ("median", "Медиана цены, ₽", 14, "#,##0.00", "price"),
+    ("p25", "25-й процентиль, ₽", 14, "#,##0.00", "price"),
+    ("p75", "75-й процентиль, ₽", 14, "#,##0.00", "price"),
+    ("iqr", "Межквартильный размах (P75−P25), ₽", 20, "#,##0.00", "price"),
+    ("p90", "90-й процентиль, ₽", 14, "#,##0.00", "price"),
+] + YEAR_PROMO_COLS + [
+    ("net_revenue", "Выручка нетто за 12 мес, ₽", 17, "#,##0.00", "revenue"),
+    ("drr", "ДРР за 12 мес (расход / выручка нетто), %", 20, "0.00%", "revenue"),
+    (
+        "drr_ozon",
+        "ДРР Ozon за 12 мес (расход / продажи в продвижении), %",
+        22,
+        "0.00%",
+        "revenue",
+    ),
+]
+
+SUM_KEYS = {
+    "qty",
+    "ad_expenses",
+    "clicks",
+    "views",
+    "promo_sales",
+    "net_revenue",
+}
+
+
+def header_fill(kind: str) -> PatternFill:
+    if kind == "price":
+        return FILL_PRICE
+    if kind == "promo":
+        return FILL_PROMO
+    if kind == "revenue":
+        return FILL_REVENUE
+    return FILL_ID
+
+
+def write_sheet(
+    ws,
+    *,
+    title: str,
+    notes: list[str],
+    columns: list[tuple[str, str, int, str | None, str]],
+    rows: list[dict[str, Any]],
+    totals: dict[str, Any],
+    total_label: str,
+    year_sheet: bool,
+) -> None:
+    ncols = len(columns)
+    last_col = get_column_letter(ncols)
+
+    # Заголовок
+    ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=ncols)
+    c = ws.cell(row=1, column=1, value=title)
+    c.font = FONT_TITLE
+    c.fill = FILL_TITLE
+    c.alignment = Alignment(horizontal="left", vertical="center")
+    ws.row_dimensions[1].height = 26
+
+    # Пояснения
+    for i, note in enumerate(notes, start=2):
+        ws.merge_cells(start_row=i, start_column=1, end_row=i, end_column=ncols)
+        c = ws.cell(row=i, column=1, value=note)
+        c.font = FONT_NOTE
+        c.alignment = Alignment(horizontal="left", vertical="top", wrap_text=True)
+        ws.row_dimensions[i].height = 32 if i == 2 else 40
+
+    # Шапка таблицы
+    for col_idx, (_, header, width, _, kind) in enumerate(columns, start=1):
+        cell = ws.cell(row=HEADER_ROW, column=col_idx, value=header)
+        cell.font = FONT_HEADER
+        cell.fill = header_fill(kind)
+        cell.alignment = Alignment(
+            horizontal="center", vertical="center", wrap_text=True
+        )
+        cell.border = BORDER
+        ws.column_dimensions[get_column_letter(col_idx)].width = width
+    ws.row_dimensions[HEADER_ROW].height = 55
+
+    # Данные
+    r = DATA_START_ROW
+    for row in rows:
+        for col_idx, (key, _, _, num_fmt, _) in enumerate(columns, start=1):
+            value = row.get(key)
+            cell = ws.cell(row=r, column=col_idx, value=value)
+            cell.border = BORDER
+            cell.font = FONT_NORMAL
+            if num_fmt:
+                cell.number_format = num_fmt
+            if key == "promo_used":
+                cell.alignment = Alignment(horizontal="center", vertical="center")
+                if value == "Да":
+                    cell.fill = FILL_YES
+                    cell.font = FONT_YES
+            elif key == "name":
+                cell.alignment = Alignment(
+                    horizontal="left", vertical="center", wrap_text=True
+                )
+            elif isinstance(value, (int, float)):
+                cell.alignment = Alignment(horizontal="right", vertical="center")
+            else:
+                cell.alignment = Alignment(horizontal="left", vertical="center")
+        ws.row_dimensions[r].height = 30
+        r += 1
+
+    last_data_row = r - 1
+
+    # Итоговая строка
+    total_row = r
+    for col_idx, (key, _, _, num_fmt, _) in enumerate(columns, start=1):
+        value: Any = None
+        if col_idx == 1:
+            value = total_label
+        elif key in SUM_KEYS:
+            value = totals.get(key)
+        elif key in ("drr", "drr_ozon"):
+            value = totals.get(key)
+        cell = ws.cell(row=total_row, column=col_idx, value=value)
+        cell.font = FONT_TOTAL
+        cell.fill = FILL_TOTAL
+        cell.border = TOTAL_BORDER
+        if num_fmt:
+            cell.number_format = num_fmt
+        if isinstance(value, (int, float)):
+            cell.alignment = Alignment(horizontal="right", vertical="center")
+        else:
+            cell.alignment = Alignment(horizontal="left", vertical="center")
+
+    # Фильтр и закрепление
+    if last_data_row >= DATA_START_ROW:
+        ws.auto_filter.ref = (
+            f"A{HEADER_ROW}:{last_col}{last_data_row}"
+        )
+    ws.freeze_panes = f"D{DATA_START_ROW}"
+    ws.sheet_view.showGridLines = False
+
+
+# ---------------------------------------------------------------------------
+# Основная логика
+# ---------------------------------------------------------------------------
+
+
+def build_rows(
+    *,
+    months: list[str],
+    month_sales: dict[str, dict[str, dict[str, Any]]],
+    month_present: dict[str, set[str]],
+    promo_by_month: dict[str, dict[str, dict[str, Any]]],
+    sku_info: dict[str, SkuInfo],
+    year: bool,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    if year:
+        skus = set()
+        for m in months:
+            skus |= month_present[m]
+            skus |= set(promo_by_month.get(m, {}).keys())
+        # только SKU, у которых была активность (продажи/возвраты/промо с расходом)
+        active = set()
+        for m in months:
+            for sku, st in month_sales.get(m, {}).items():
+                if st["qty"] > 0 or st["returns"] > 0 or promo_used(promo_by_month.get(m, {}).get(sku)):
+                    active.add(sku)
+            for sku, pr in promo_by_month.get(m, {}).items():
+                if promo_used(pr):
+                    active.add(sku)
+        skus = active
+    else:
+        m = months[0]
+        skus = set()
+        for sku, st in month_sales.get(m, {}).items():
+            if st["qty"] > 0 or st["returns"] > 0 or promo_used(promo_by_month.get(m, {}).get(sku)):
+                skus.add(sku)
+        for sku, pr in promo_by_month.get(m, {}).items():
+            if promo_used(pr):
+                skus.add(sku)
+
+    result: list[dict[str, Any]] = []
+    for sku in skus:
+        info = sku_info.get(sku, SkuInfo())
+        article = info.articles.most_common(1)[0][0] if info.articles else ""
+        # Название: самое свежее из отчётов, иначе из промо
+        name = ""
+        if info.names:
+            name = info.names[max(info.names)]
+        if not name and info.promo_names:
+            name = info.promo_names[max(info.promo_names)]
+        if not name:
+            # на случай, если промо-название не сохранилось
+            for m in months:
+                pr = promo_by_month.get(m, {}).get(sku)
+                if pr and pr.get("name"):
+                    name = pr["name"]
+                    break
+
+        prices: list[float] = []
+        qty = gross = returns = 0.0
+        ad_exp = clicks = views = promo_sales = 0.0
+        months_used = 0
+        for m in months:
+            st = month_sales.get(m, {}).get(sku)
+            if st:
+                prices.extend(st["prices"])
+                qty += st["qty"]
+                gross += st["gross"]
+                returns += st["returns"]
+            pr = promo_by_month.get(m, {}).get(sku)
+            if pr:
+                ad_exp += pr["expenses"]
+                clicks += pr["clicks"]
+                views += pr["views"]
+                promo_sales += pr["sales"]
+                if promo_used(pr):
+                    months_used += 1
+
+        net = gross - returns
+        metrics = price_metrics(prices)
+        result.append(
+            {
+                "article": article,
+                "name": name,
+                "sku": sku,
+                "qty": int(round(qty)) if abs(qty - round(qty)) < 1e-6 else qty,
+                **metrics,
+                "promo_used": "Да" if months_used > 0 else "Нет",
+                "months_used": months_used,
+                "ad_expenses": round(ad_exp, 2),
+                "clicks": int(round(clicks)) if abs(clicks - round(clicks)) < 1e-6 else round(clicks, 2),
+                "views": int(round(views)) if abs(views - round(views)) < 1e-6 else round(views, 2),
+                "promo_sales": round(promo_sales, 2),
+                "net_revenue": round(net, 2),
+                "drr": safe_ratio(ad_exp, net),
+                "drr_ozon": safe_ratio(ad_exp, promo_sales),
+            }
+        )
+
+    result.sort(key=lambda x: (-(x["qty"] or 0), x["article"] or "", x["sku"]))
+
+    totals = {
+        "qty": sum((x["qty"] or 0) for x in result),
+        "ad_expenses": round(sum(x["ad_expenses"] for x in result), 2),
+        "clicks": sum(x["clicks"] for x in result),
+        "views": sum(x["views"] for x in result),
+        "promo_sales": round(sum(x["promo_sales"] for x in result), 2),
+        "net_revenue": round(sum(x["net_revenue"] for x in result), 2),
+    }
+    totals["drr"] = safe_ratio(totals["ad_expenses"], totals["net_revenue"])
+    totals["drr_ozon"] = safe_ratio(totals["ad_expenses"], totals["promo_sales"])
+    if isinstance(totals["qty"], float) and totals["qty"].is_integer():
+        totals["qty"] = int(totals["qty"])
+    if isinstance(totals["clicks"], float) and totals["clicks"].is_integer():
+        totals["clicks"] = int(totals["clicks"])
+    if isinstance(totals["views"], float) and totals["views"].is_integer():
+        totals["views"] = int(totals["views"])
+    return result, totals
+
+
+MEMO_ROWS = [
+    (
+        "1",
+        "Медианная цена (50-й процентиль)",
+        "Показывает реальную «середину» рынка — ровно половина товаров "
+        "продается дороже этой отметки, а половина дешевле. Это лучший "
+        "ориентир базовой справедливой цены.",
+        "Ориентир базовой справедливой цены.",
+    ),
+    (
+        "2",
+        "25-й и 75-й процентили (межквартильный размах)",
+        "Определяют «коридор» основной массы сделок (50% всех покупок).",
+        "Коридор основной массы сделок.",
+    ),
+    (
+        "2.1",
+        "25-й процентиль",
+        "Цена быстрого выкупа (порог, ниже которого товар уходит мгновенно).",
+        "Цена быстрого выкупа.",
+    ),
+    (
+        "2.2",
+        "75-й процентиль",
+        "Верхняя граница комфортной цены для платежеспособного сегмента.",
+        "Верхняя граница комфортной цены.",
+    ),
+    (
+        "3",
+        "90-й процентиль",
+        "Показывает потолок цены, по которой все еще возможны единичные "
+        "продажи, но скорость падает до минимума.",
+        "Потолок для единичных продаж.",
+    ),
+]
+
+MEMO_HOW = [
+    "• Цены — «Цена реализации, руб.» из блока «Реализовано» отчёта о "
+    "реализации. Это фактические цены продажи покупателям после скидок.",
+    "• Каждая цена учитывается столько раз, сколько единиц товара продано "
+    "по ней (взвешивание по количеству). Возвраты в распределение не входят.",
+    "• Процентили — линейная интерполяция (аналог numpy.percentile(..., "
+    "method=\"linear\")). IQR = P75 − P25.",
+    "• Годовой лист — по объединённой выборке всех месяцев, а не среднее "
+    "месячных медиан.",
+]
+
+MEMO_PROMO = [
+    "• «Оплата за клик» — инструмент Ozon с типом PROMOTION_TYPE_COST_PER_CLICK "
+    "(включает «Оплата за клик: поиск» и «Оплата за клик: поиск и рекомендации»).",
+    "• «Оплата за клик использовалась» = «Да», если товар есть в отчёте "
+    "«Оплата за клик» за месяц с ненулевыми показателями (показы, клики, "
+    "расход, заказы или продажи). Расход при этом может быть 0 ₽.",
+    "• ДРР = расход на «Оплату за клик» / выручка нетто × 100%, где выручка "
+    "нетто = реализация − возвраты.",
+    "• «ДРР Ozon» = расход / продажи в продвижении × 100%.",
+    "• Пустые процентили — в месяце не было реализованных продаж; пустой ДРР — "
+    "нет базы для расчёта (выручка ≤ 0).",
+    "• В месячных листах могут быть артикулы с 0 продаж, если по ним была "
+    "активность в «Оплате за клик»: это видно по отметке «Да» и расходу.",
+]
+
+
+def add_memo_sheet(wb, months: list[str]) -> None:
+    """Лист-памятка: что означают 4 показателя и как они считаются."""
+    ws = wb.create_sheet("Памятка")
+    ws.sheet_view.showGridLines = False
+
+    for col, width in (("A", 5), ("B", 38), ("C", 90), ("D", 36)):
+        ws.column_dimensions[col].width = width
+
+    # Заголовок
+    ws.merge_cells("A1:D1")
+    c = ws["A1"]
+    c.value = "Памятка: что показывают 4 показателя"
+    c.font = FONT_TITLE
+    c.fill = FILL_TITLE
+    c.alignment = Alignment(horizontal="left", vertical="center")
+    ws.row_dimensions[1].height = 28
+
+    # Вводная строка
+    ws.merge_cells("A2:D2")
+    c = ws["A2"]
+    c.value = (
+        "Показатели рассчитаны по фактическим ценам реализации (колонка "
+        "«Цена реализации, руб.») с учётом количества проданных единиц; "
+        "возвраты в распределение не входят. "
+        f"Период: {months[0]} — {months[-1]}."
+    )
+    c.font = FONT_NOTE
+    c.alignment = Alignment(horizontal="left", vertical="top", wrap_text=True)
+    ws.row_dimensions[2].height = 32
+
+    # Шапка таблицы показателей
+    headers = ["№", "Показатель", "Что показывает", "Практический ориентир"]
+    for j, h in enumerate(headers, start=1):
+        cell = ws.cell(row=4, column=j, value=h)
+        cell.font = FONT_HEADER
+        cell.fill = FILL_ID
+        cell.border = BORDER
+        cell.alignment = Alignment(
+            horizontal="center", vertical="center", wrap_text=True
+        )
+    ws.row_dimensions[4].height = 32
+
+    # 4 показателя (5 строк с подпунктами 2.1 / 2.2)
+    r = 5
+    for num, name, desc, guide in MEMO_ROWS:
+        for j, value in enumerate((num, name, desc, guide), start=1):
+            cell = ws.cell(row=r, column=j, value=value)
+            cell.border = BORDER
+            cell.font = FONT_NORMAL
+            if j == 1:
+                cell.alignment = Alignment(horizontal="center", vertical="top")
+            else:
+                cell.alignment = Alignment(
+                    horizontal="left", vertical="top", wrap_text=True
+                )
+        ws.cell(row=r, column=2).font = Font(bold=True, size=10)
+        ws.row_dimensions[r].height = 58 if len(desc) > 100 else 40
+        r += 1
+
+    def add_section_header(row: int, text: str) -> None:
+        ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=4)
+        cell = ws.cell(row=row, column=1, value=text)
+        cell.font = FONT_HEADER
+        cell.fill = FILL_PRICE
+        cell.alignment = Alignment(horizontal="left", vertical="center")
+        ws.row_dimensions[row].height = 24
+
+    def add_bullet_rows(start_row: int, bullets: list[str]) -> int:
+        row = start_row
+        for text in bullets:
+            ws.merge_cells(
+                start_row=row, start_column=1, end_row=row, end_column=4
+            )
+            cell = ws.cell(row=row, column=1, value=text)
+            cell.font = FONT_NORMAL
+            cell.alignment = Alignment(
+                horizontal="left", vertical="top", wrap_text=True
+            )
+            ws.row_dimensions[row].height = 45 if len(text) > 160 else 30
+            row += 1
+        return row
+
+    r += 1  # пустая строка
+    add_section_header(r, "Как считается")
+    r += 1
+    r = add_bullet_rows(r, MEMO_HOW)
+
+    r += 1
+    add_section_header(r, "Продвижение и ДРР")
+    r += 1
+    r = add_bullet_rows(r, MEMO_PROMO)
+
+    r += 1
+    ws.merge_cells(start_row=r, start_column=1, end_row=r, end_column=4)
+    cell = ws.cell(
+        row=r,
+        column=1,
+        value=(
+            "Источники: «Позаказный отчет о реализации» за каждый месяц "
+            "(или «Отчет о реализации товара») и «Аналитика продвижения» "
+            "Ozon → «Оплата за клик»."
+        ),
+    )
+    cell.font = FONT_NOTE
+    cell.alignment = Alignment(horizontal="left", vertical="top", wrap_text=True)
+    ws.row_dimensions[r].height = 30
+
+
+def main(argv: list[str] | None = None) -> int:
+    default_start, default_end = default_period()
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument(
+        "--start-month",
+        default=default_start,
+        help="Первый месяц периода в формате YYYY-MM (по умолчанию — 12 месяцев назад от прошлого месяца)",
+    )
+    ap.add_argument(
+        "--end-month",
+        default=default_end,
+        help="Последний месяц периода в формате YYYY-MM (по умолчанию — предыдущий календарный месяц)",
+    )
+    ap.add_argument("--reports-dir", type=Path, default=DEFAULT_REPORTS_DIR)
+    ap.add_argument(
+        "--promo-json",
+        type=Path,
+        default=None,
+        help="JSON с аналитикой «Оплата за клик» (по умолчанию — data/ozon_promo_ppc_<start>_<end>.json)",
+    )
+    ap.add_argument(
+        "--out",
+        type=Path,
+        default=None,
+        help="Итоговый XLSX (по умолчанию — «Анализ цен Ozon <start>_<end>.xlsx»)",
+    )
+    ap.add_argument("--json-out", type=Path, default=None)
+    args = ap.parse_args(argv)
+
+    months = month_range(args.start_month, args.end_month)
+    if args.promo_json is None:
+        args.promo_json = PROMO_DIR / (
+            f"ozon_promo_ppc_{months[0]}_{months[-1]}.json"
+        )
+    if args.out is None:
+        args.out = OUTPUT_DIR / (
+            f"Анализ цен Ozon {months[0]}_{months[-1]}.xlsx"
+        )
+    warnings: list[str] = []
+
+    # ----- Цены -----
+    month_sales: dict[str, dict[str, dict[str, Any]]] = {}
+    month_present: dict[str, set[str]] = {}
+    sku_info: dict[str, SkuInfo] = defaultdict(SkuInfo)
+    report_meta: dict[str, Report] = {}
+
+    for month in months:
+        path = find_report_file(args.reports_dir, month)
+        if path is None:
+            raise SystemExit(
+                f"Не найден отчёт о реализации за {month} в {args.reports_dir} "
+                f"(ожидаются папки YYYY-MM или YYYY/MM)"
+            )
+        print(f"Читаю {month}: {path}")
+        rep = read_report(path)
+        report_meta[month] = rep
+
+        y, m = parse_month(month)
+        # Проверка периода отчёта
+        if rep.period_start and rep.period_end:
+            try:
+                ps = datetime.strptime(rep.period_start, "%d.%m.%Y")
+                pe = datetime.strptime(rep.period_end, "%d.%m.%Y")
+                if (ps.year, ps.month) != (y, m) or (pe.year, pe.month) != (y, m):
+                    warnings.append(
+                        f"{month}: период отчёта {rep.period_start}–{rep.period_end} "
+                        "не совпадает с папкой месяца"
+                    )
+            except ValueError:
+                warnings.append(f"{month}: не удалось разобрать период отчёта")
+        else:
+            warnings.append(f"{month}: не найден период в шапке отчёта")
+
+        stats: dict[str, dict[str, Any]] = {}
+        present: set[str] = set()
+        for row in rep.rows:
+            sku = row.sku
+            present.add(sku)
+            info = sku_info[sku]
+            if row.article:
+                info.articles[row.article] += 1
+            if row.name:
+                info.names[month] = row.name
+            st = stats.setdefault(
+                sku,
+                {
+                    "prices": [],
+                    "qty": 0.0,
+                    "gross": 0.0,
+                    "returns": 0.0,
+                    "sale_rows": 0,
+                },
+            )
+            st["qty"] += row.sale_qty
+            st["gross"] += row.sale_amount
+            st["returns"] += row.return_amount
+            if row.sale_qty > 0:
+                if row.sale_price is None:
+                    warnings.append(
+                        f"{month} / {row.article} ({sku}): продано {row.sale_qty} шт, "
+                        "но не указана цена реализации — строка пропущена в распределении"
+                    )
+                    continue
+                q = int(round(row.sale_qty))
+                if abs(row.sale_qty - q) > 1e-6:
+                    warnings.append(
+                        f"{month} / {row.article} ({sku}): дробное количество "
+                        f"{row.sale_qty} — округлено до {q} для распределения цен"
+                    )
+                if row.sale_price < 0:
+                    warnings.append(
+                        f"{month} / {row.article} ({sku}): отрицательная цена "
+                        f"{row.sale_price}"
+                    )
+                if row.sale_amount and abs(row.sale_price * row.sale_qty - row.sale_amount) > 0.05:
+                    warnings.append(
+                        f"{month} / {row.article} ({sku}): цена {row.sale_price} × "
+                        f"кол-во {row.sale_qty} ≠ сумма {row.sale_amount}"
+                    )
+                st["prices"].extend([row.sale_price] * q)
+                st["sale_rows"] += 1
+
+        month_sales[month] = stats
+        month_present[month] = present
+
+    # ----- Промо -----
+    promo_by_month: dict[str, dict[str, dict[str, Any]]] = {}
+    if not args.promo_json.exists():
+        warnings.append(f"Не найден JSON промо: {args.promo_json}")
+        promo_raw: dict[str, Any] = {"months": {}}
+    else:
+        promo_raw = read_promo_json(args.promo_json)
+
+    for month in months:
+        raw_month = promo_raw.get("months", {}).get(month)
+        if raw_month is None:
+            warnings.append(f"{month}: нет данных промо в JSON")
+            promo_by_month[month] = {}
+            continue
+        promo_by_month[month] = normalize_promo_month(raw_month)
+        for sku, pr in promo_by_month[month].items():
+            info = sku_info[sku]
+            if pr.get("name"):
+                info.promo_names[month] = pr["name"]
+
+    # Проверка соответствия SKU → артикул
+    for sku, info in sku_info.items():
+        if len(info.articles) > 1:
+            warnings.append(
+                f"SKU {sku}: несколько артикулов {dict(info.articles)} — "
+                f"беру самый частый {info.articles.most_common(1)[0][0]}"
+            )
+        if not info.articles:
+            warnings.append(
+                f"SKU {sku}: нет артикула в отчётах о реализации "
+                "(возможно, товар только в промо-данных)"
+            )
+
+    # ----- Сборка книги -----
+    wb = openpyxl.Workbook()
+    wb.remove(wb.active)
+
+    for month in months:
+        y, m = parse_month(month)
+        start, end = month_period(month)
+        rep = report_meta[month]
+        source = f"«{rep.path.name}»"
+        if rep.report_no:
+            source += f" (отчёт № {rep.report_no} от {rep.report_date})"
+        title = f"Ozon. Реальные цены продаж — {month} ({start}–{end})"
+        notes = [
+            f"Источник цен: {source}. В распределении — только реализованные "
+            "продажи («Цена реализации, руб.» × количество); возвраты не входят "
+            "в распределение. Цены взвешены по количеству. Процентили — линейная "
+            "интерполяция; P25/P75 — границы коридора 50% продаж, P90 — потолок.",
+            "Продвижение: «Оплата за клик» (PROMOTION_TYPE_COST_PER_CLICK). "
+            "«Да» — товар есть в отчёте «Оплата за клик» с ненулевыми показателями "
+            "(показы, клики, расход, заказы или продажи); расход при этом может "
+            "быть 0 ₽. ДРР = расход на «Оплату за клик» / выручка нетто "
+            "(реализация − возвраты) × 100%. «ДРР Ozon» = расход / продажи "
+            "в продвижении. Пусто — нет базы для расчёта; пусто в процентилях — "
+            "не было реализованных продаж.",
+        ]
+        rows, totals = build_rows(
+            months=[month],
+            month_sales=month_sales,
+            month_present=month_present,
+            promo_by_month=promo_by_month,
+            sku_info=sku_info,
+            year=False,
+        )
+        ws = wb.create_sheet(month)
+        write_sheet(
+            ws,
+            title=title,
+            notes=notes,
+            columns=MONTH_COLS,
+            rows=rows,
+            totals=totals,
+            total_label="ИТОГО по листу",
+            year_sheet=False,
+        )
+        print(f"  {month}: артикулов {len(rows)}, продано {totals['qty']} шт")
+
+    # Годовой лист
+    year_rows, year_totals = build_rows(
+        months=months,
+        month_sales=month_sales,
+        month_present=month_present,
+        promo_by_month=promo_by_month,
+        sku_info=sku_info,
+        year=True,
+    )
+    year_title = (
+        f"Ozon. Реальные цены продаж за {len(months)} мес. "
+        f"({months[0]} — {months[-1]})"
+    )
+    year_notes = [
+        f"Период: {months[0]} — {months[-1]} ({len(months)} мес.). "
+        "Источник цен: позаказные отчёты о реализации за каждый месяц. "
+        "В распределении — все реализованные продажи за период, каждая цена "
+        "взвешена по количеству; возвраты не входят в распределение. Процентили "
+        "рассчитаны по объединённой выборке, а не как среднее месячных.",
+        "Продвижение: «Оплата за клик» (PROMOTION_TYPE_COST_PER_CLICK). "
+        "«Да» — был хотя бы один месяц, где товар есть в отчёте «Оплата за клик» "
+        "с ненулевыми показателями (показы, клики, расход, заказы или продажи). "
+        "ДРР = суммарный расход / суммарная выручка нетто × 100%. «ДРР Ozon» = "
+        "суммарный расход / суммарные продажи в продвижении. Пусто — нет базы "
+        "для расчёта.",
+    ]
+    sheet_name = (
+        "За 12 месяцев"
+        if len(months) == 12
+        else f"За {len(months)} мес."
+    )
+    ws_year = wb.create_sheet(sheet_name)
+    write_sheet(
+        ws_year,
+        title=year_title,
+        notes=year_notes,
+        columns=YEAR_COLS,
+        rows=year_rows,
+        totals=year_totals,
+        total_label="ИТОГО за период",
+        year_sheet=True,
+    )
+
+    # Лист-памятка с расшифровкой показателей (добавляется последним)
+    add_memo_sheet(wb, months)
+
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    wb.save(args.out)
+
+    print()
+    print(f"Сохранено: {args.out}")
+    print(f"Листов: {len(wb.sheetnames)} — {', '.join(wb.sheetnames)}")
+    print(
+        f"Артикулов в годовом листе: {len(year_rows)}; продано {year_totals['qty']} шт; "
+        f"выручка нетто {year_totals['net_revenue']:,.2f} ₽; "
+        f"расход на оплату за клик {year_totals['ad_expenses']:,.2f} ₽"
+    )
+    if year_totals["drr"] is not None:
+        print(f"ДРР за период: {year_totals['drr'] * 100:.2f}%")
+    if warnings:
+        print(f"\nПредупреждения ({len(warnings)}):")
+        for w in warnings:
+            print(" -", w)
+    else:
+        print("\nПредупреждений нет.")
+
+    if args.json_out:
+        payload = {
+            "start_month": months[0],
+            "end_month": months[-1],
+            "months": months,
+            "year": year_rows,
+            "year_totals": year_totals,
+            "monthly": {},
+            "warnings": warnings,
+        }
+        # Для JSON-выгрузки повторяем расчёт по месяцам (для контроля)
+        for month in months:
+            rows, totals = build_rows(
+                months=[month],
+                month_sales=month_sales,
+                month_present=month_present,
+                promo_by_month=promo_by_month,
+                sku_info=sku_info,
+                year=False,
+            )
+            payload["monthly"][month] = {"rows": rows, "totals": totals}
+        args.json_out.parent.mkdir(parents=True, exist_ok=True)
+        with args.json_out.open("w", encoding="utf-8") as f:
+            json.dump(payload, f, ensure_ascii=False, indent=2)
+        print(f"JSON: {args.json_out}")
+
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
