@@ -5,7 +5,7 @@
 | `bridge_core.js` | Общий слой Ozon Cabinet: конфиг, заголовки, self-reports, dump в DOM. |
 | `ozon_price_extension.js` | Расширение для цен и «Оплаты за клик» (без общего кода). |
 | `ozon_price_bridge.js` | Готовая сборка `bridge_core.js` + `ozon_price_extension.js`; собрана `sync_skills.py`. |
-| `ozon_price_percentiles.py` | Медиана, 25/75/90-й процентили, ДРР; XLSX с месяцами, годовым листом и памяткой. |
+| `ozon_price_percentiles.py` | Медиана, 25/75/90-й процентили, ДРР по предельной цене; XLSX с месяцами, годовым листом и памяткой. |
 | `ozon_price_store_reports.py` | Раскладывает расшифрованные отчёты по папкам `YYYY-MM` или `YYYY/MM`. |
 | `ozon_decode_batch.py` | Восстанавливает несколько xlsx/pdf из DOM-снимка `site_capture`. |
 | `ozon_decode_capture.py` | Восстанавливает один файл из DOM-снимка. |
@@ -26,6 +26,7 @@ $py = "python"   # или путь к вашему Python
   --start-month 2025-12 --end-month 2026-11 `
   --reports-dir "Документы Ozon" `
   --promo-json "Анализ цен Ozon\data\ozon_promo_ppc_2025-12_2026-11.json" `
+  --unit-econ-json "Анализ цен Ozon\data\ozon_unit_economics_2025-12_2026-11.json" `
   --out "Анализ цен Ozon\Анализ цен Ozon 2025-12_2026-11.xlsx"
 ```
 
@@ -42,9 +43,10 @@ window.__OZON_CABINET_CONFIG = {
 ```
 
 Затем выполнить `ozon_price_bridge.js` (готовую сборку), вызвать
-`downloadPerOrder`, `fetchPpc`, `dumpBytes`, `dumpPromoJson` и забрать
-DOM-снимки через `site_capture`. Старое имя `window.__OZON_PRICE_CONFIG`
-поддерживается для совместимости.
+`downloadPerOrder`, `fetchPpc`, `fetchUnitEconomics`, `dumpBytes`,
+`dumpPromoJson`, `dumpUnitEconomicsJson` и забрать DOM-снимки через
+`site_capture`. Старое имя `window.__OZON_PRICE_CONFIG` поддерживается
+для совместимости.
 
 ## Расшифровка
 
@@ -52,4 +54,5 @@ DOM-снимки через `site_capture`. Старое имя `window.__OZON_P
 & $py scripts\ozon_decode_batch.py <dom.html> "Анализ цен Ozon\incoming"
 & $py scripts\ozon_price_store_reports.py --source-dir "Анализ цен Ozon\incoming" --dest-root "Документы Ozon"
 & $py scripts\ozon_decode_capture.py <dom.html> "Анализ цен Ozon\data\ozon_promo_ppc_2025-12_2026-11.json" --id promodump
+& $py scripts\ozon_decode_capture.py <dom.html> "Анализ цен Ozon\data\ozon_unit_economics_2025-12_2026-11.json" --id uedump
 ```

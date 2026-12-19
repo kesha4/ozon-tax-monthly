@@ -198,6 +198,94 @@
       return results;
     },
 
+    /**
+     * Юнит-экономика Ozon по SKU за месяцы. Нужна для ДРР по методике Ozon:
+     * total_sales_amount — «Продажи» по предельной цене (с бонусами и
+     * соинвестированием), а не цена, которую платит покупатель.
+     * Результат: window.__unitEcon[месяц] = { month, items, total_items_count }.
+     */
+    async fetchUnitEconomics(months, opts = {}) {
+      const pageSize = opts.pageSize || 1000;
+      const results = [];
+      window.__unitEcon = window.__unitEcon || {};
+
+      for (const month of months) {
+        const { first, last } = cab.monthBounds(month);
+        const all = [];
+        try {
+          let page = 1;
+          let totalCount = 0;
+          while (page <= 100) {
+            const body = {
+              period_begin: first,
+              period_end: last,
+              sorting: { type: 'ByGeneralProfit', direction: 'Desc' },
+              pagination: { page_number: page, page_size: pageSize },
+              expenses_type: 'General',
+            };
+            const r = await fetch(
+              '/api/site/self-unit-economics-gateway/items/page',
+              {
+                method: 'POST',
+                credentials: 'include',
+                headers: {
+                  ...cab.financeHeaders,
+                  'content-type': 'application/json',
+                },
+                body: JSON.stringify(body),
+              },
+            );
+            const j = await r.json();
+            if (!r.ok || j.error) {
+              throw new Error(
+                `unit-economics: HTTP ${r.status} ${j.error || ''}`,
+              );
+            }
+            totalCount = Number(j.total_items_count || 0);
+            const batch = j.items || [];
+            all.push(...batch);
+            if (page * pageSize >= totalCount || batch.length === 0) break;
+            page += 1;
+          }
+
+          const rows = all.map((x) => ({
+            sku: String(x.item_id?.value ?? ''),
+            article: x.item?.article || '',
+            name: x.item?.name || '',
+            current_price: x.current_price?.amount ?? null,
+            orders_qty: x.orders_quantity ?? 0,
+            delivered_qty: x.delivered_items_quantity?.quantity ?? 0,
+            returned_qty: x.returned_items_quantity?.quantity ?? 0,
+            revenue: x.sales?.revenue?.amount ?? 0,
+            bonus: x.sales?.bonus ?? 0,
+            coinvestment: x.sales?.coinvestment?.amount ?? 0,
+            total_sales_amount: x.sales?.total_sales_amount?.amount ?? 0,
+            pay_per_click: x.advertising?.pay_per_click?.amount ?? 0,
+            advertising_total: x.advertising?.total?.amount ?? 0,
+            item_profit: x.item_profit?.amount ?? 0,
+          }));
+          window.__unitEcon[month] = {
+            month,
+            items: rows,
+            total_items_count: totalCount,
+          };
+          results.push({
+            month,
+            items: rows.length,
+            total_items_count: totalCount,
+            total_sales_amount:
+              Math.round(
+                rows.reduce((a, b) => a + b.total_sales_amount, 0) * 100,
+              ) / 100,
+            delivered_qty: rows.reduce((a, b) => a + b.delivered_qty, 0),
+          });
+        } catch (e) {
+          results.push({ month, error: String(e) });
+        }
+      }
+      return results;
+    },
+
     dumpBytes(months) {
       const files = {};
       for (const month of months) {
@@ -223,6 +311,30 @@
         months: window.__promo || {},
       };
       const out = cab.dumpJson(payload, 'promodump');
+      return {
+        months: Object.keys(payload.months).length,
+        jsonLength: out.jsonBytes,
+      };
+    },
+
+    dumpUnitEconomicsJson() {
+      const payload = {
+        source:
+          'Ozon Seller → Финансы → Экономика магазина → Юнит-экономика (self-unit-economics-gateway/items/page)',
+        exported_at: new Date().toISOString(),
+        fields: {
+          total_sales_amount:
+            'Продажи по предельной цене (с бонусами и соинвестированием), ₽',
+          revenue: 'Выручка продавца, ₽',
+          bonus: 'Баллы/бонусы Ozon, ₽',
+          coinvestment: 'Соинвестирование партнёров, ₽',
+          delivered_qty: 'Доставлено товаров, шт',
+          orders_qty: 'Заказов, шт',
+          pay_per_click: 'Расход на оплату за клик, ₽ (отрицательный)',
+        },
+        months: window.__unitEcon || {},
+      };
+      const out = cab.dumpJson(payload, 'uedump');
       return {
         months: Object.keys(payload.months).length,
         jsonLength: out.jsonBytes,

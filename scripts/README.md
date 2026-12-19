@@ -37,7 +37,7 @@ python -m pip install -r requirements.txt
 | `sync_skills.py` | Синхронизация общего слоя `shared/ozon-cabinet/` в навыки и сборка `ozon_price_bridge.js`. |
 | `bridge_core.js` | Копия общего слоя Ozon Cabinet из `shared/ozon-cabinet/`. |
 | `ozon_price_bridge.js` | Сгенерированный браузерный мост: `bridge_core.js` + `ozon_price_extension.js`. Не редактировать вручную. |
-| `ozon_price_percentiles.py` | Медиана, 25/75/90-й процентили реальных цен, ДРР и XLSX: 12 месяцев + годовой лист + «Памятка». |
+| `ozon_price_percentiles.py` | Медиана, 25/75/90-й процентили реальных цен, ДРР по предельной цене (из юнит-экономики) и XLSX: 12 месяцев + годовой лист + «Памятка». |
 | `ozon_price_store_reports.py` | Раскладывает расшифрованные отчёты о реализации по папкам месяцев. |
 | `ozon_decode_capture.py` | Восстановление одного файла из DOM-снимка `site_capture` (копия из shared). |
 | `ozon_decode_batch.py` | Восстановление нескольких файлов из одного DOM-снимка (копия из shared). |
@@ -95,14 +95,17 @@ python scripts\ozon_price_percentiles.py `
   --end-month 2026-11 `
   --reports-dir "Документы Ozon" `
   --promo-json "Анализ цен Ozon\data\ozon_promo_ppc_2025-12_2026-11.json" `
+  --unit-econ-json "Анализ цен Ozon\data\ozon_unit_economics_2025-12_2026-11.json" `
   --out "Анализ цен Ozon\Анализ цен Ozon 2025-12_2026-11.xlsx"
 ```
 
 Скрипт читает позаказные отчёты о реализации (или помесячные «Отчет о реализации
 товара»), считает медиану, 25/75/90-й процентили по каждой цене с учётом
-количества, добавляет расход «Оплаты за клик» и ДРР. Подробная методика,
-источники и команды повторной выгрузки — в навыке
-`skill\ozon-price-percentiles\` (`README.md`, `methodology.md`, `reference.md`).
+количества, добавляет расход «Оплаты за клик» и ДРР. Для ДРР по методике Ozon
+используется выручка по предельной цене (`total_sales_amount` из юнит-экономики),
+а не выручка нетто по цене реализации. Подробная методика, источники и команды
+повторной выгрузки — в навыке `skill\ozon-price-percentiles\` (`README.md`,
+`methodology.md`, `reference.md`).
 
 ## Скачивание файлов Ozon
 

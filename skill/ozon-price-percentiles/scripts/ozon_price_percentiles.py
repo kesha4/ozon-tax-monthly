@@ -12,12 +12,18 @@ Ozon: медиана, 25/75/90-й процентили реальных цен �
     JSON, сохранённый из Ozon Seller → Продвижение → Аналитика продвижения
     (POST /performance-api/seller-api/adv-performance-adrev/adrev/v1/stats,
      groupBy=GROUP_BY_SKU, promotionTypes=[PROMOTION_TYPE_COST_PER_CLICK]).
+Источник выручки для ДРР:
+    JSON из Ozon Seller → Финансы → Экономика магазина → Юнит-экономика
+    (POST /api/site/self-unit-economics-gateway/items/page).
+    Берётся total_sales_amount — «Продажи» по предельной цене (с бонусами
+    и соинвестированием), а не цена, которую платит покупатель.
 
 Пример:
     python scripts/ozon_price_percentiles.py
     python scripts/ozon_price_percentiles.py \
         --reports-dir "Документы Ozon" \
         --promo-json "Анализ цен Ozon/data/ozon_promo_ppc_2025-12_2026-11.json" \
+        --unit-econ-json "Анализ цен Ozon/data/ozon_unit_economics_2025-12_2026-11.json" \
         --out "Анализ цен Ozon/Анализ цен Ozon 2025-12_2026-11.xlsx"
 """
 from __future__ import annotations
@@ -406,7 +412,8 @@ EMPTY_STATS = {
 }
 
 
-def read_promo_json(path: Path) -> dict[str, Any]:
+def read_months_json(path: Path) -> dict[str, Any]:
+    """Читает JSON с ключом months (промо, юнит-экономика)."""
     with path.open("r", encoding="utf-8") as f:
         data = json.load(f)
     if "months" not in data or not isinstance(data["months"], dict):
@@ -436,6 +443,51 @@ def normalize_promo_month(raw: dict[str, Any]) -> dict[str, dict[str, Any]]:
         if not cur["name"] and r.get("name"):
             cur["name"] = clean_text(r.get("name"))
         for key in ("expenses", "clicks", "views", "orders", "sales"):
+            cur[key] += to_num(r.get(key)) or 0.0
+    return out
+
+
+def normalize_unit_economics_month(raw: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Агрегирует строки юнит-экономики по SKU (на случай дублей).
+
+    total_sales_amount — «Продажи» Ozon (выручка по предельной цене с учётом
+    бонусов/соинвестирования). Именно она используется в методике Ozon для ДРР.
+    """
+    out: dict[str, dict[str, Any]] = {}
+    for r in raw.get("items", []):
+        sku = norm_id(r.get("sku"))
+        if not sku:
+            continue
+        cur = out.setdefault(
+            sku,
+            {
+                "sku": sku,
+                "article": clean_text(r.get("article")),
+                "name": clean_text(r.get("name")),
+                "revenue": 0.0,
+                "bonus": 0.0,
+                "coinvestment": 0.0,
+                "total_sales_amount": 0.0,
+                "delivered_qty": 0.0,
+                "orders_qty": 0.0,
+                "pay_per_click": 0.0,
+                "item_profit": 0.0,
+            },
+        )
+        if not cur["article"] and r.get("article"):
+            cur["article"] = clean_text(r.get("article"))
+        if not cur["name"] and r.get("name"):
+            cur["name"] = clean_text(r.get("name"))
+        for key in (
+            "revenue",
+            "bonus",
+            "coinvestment",
+            "total_sales_amount",
+            "delivered_qty",
+            "orders_qty",
+            "pay_per_click",
+            "item_profit",
+        ):
             cur[key] += to_num(r.get(key)) or 0.0
     return out
 
@@ -510,9 +562,10 @@ YEAR_PROMO_COLS = [
     ("promo_sales", "Продажи в продвижении за 12 мес, ₽", 17, "#,##0.00", "promo"),
 ]
 REVENUE_COLS = [
-    ("net_revenue", "Выручка нетто, ₽", 16, "#,##0.00", "revenue"),
-    ("drr", "ДРР (расход / выручка нетто), %", 18, "0.00%", "revenue"),
-    ("drr_ozon", "ДРР Ozon (расход / продажи в продвижении), %", 21, "0.00%", "revenue"),
+    ("ozon_revenue", "Выручка Ozon (по предельной цене), ₽", 18, "#,##0.00", "revenue"),
+    ("net_revenue", "Выручка нетто (реализация − возвраты), ₽", 18, "#,##0.00", "revenue"),
+    ("drr", "ДРР (общий), % (расход / выручка Ozon)", 20, "0.00%", "revenue"),
+    ("drr_promo", "ДРР в продвижении, % (расход / продажи в продвижении)", 22, "0.00%", "revenue"),
 ]
 
 MONTH_COLS = COMMON_COLS + PRICE_COLS + MONTH_PROMO_COLS + REVENUE_COLS
@@ -524,15 +577,10 @@ YEAR_COLS = COMMON_COLS + [
     ("iqr", "Межквартильный размах (P75−P25), ₽", 20, "#,##0.00", "price"),
     ("p90", "90-й процентиль, ₽", 14, "#,##0.00", "price"),
 ] + YEAR_PROMO_COLS + [
+    ("ozon_revenue", "Выручка Ozon за 12 мес (по предельной цене), ₽", 20, "#,##0.00", "revenue"),
     ("net_revenue", "Выручка нетто за 12 мес, ₽", 17, "#,##0.00", "revenue"),
-    ("drr", "ДРР за 12 мес (расход / выручка нетто), %", 20, "0.00%", "revenue"),
-    (
-        "drr_ozon",
-        "ДРР Ozon за 12 мес (расход / продажи в продвижении), %",
-        22,
-        "0.00%",
-        "revenue",
-    ),
+    ("drr", "ДРР за 12 мес (общий), %", 18, "0.00%", "revenue"),
+    ("drr_promo", "ДРР в продвижении за 12 мес, %", 20, "0.00%", "revenue"),
 ]
 
 SUM_KEYS = {
@@ -542,6 +590,7 @@ SUM_KEYS = {
     "views",
     "promo_sales",
     "net_revenue",
+    "ozon_revenue",
 }
 
 
@@ -583,7 +632,7 @@ def write_sheet(
         c = ws.cell(row=i, column=1, value=note)
         c.font = FONT_NOTE
         c.alignment = Alignment(horizontal="left", vertical="top", wrap_text=True)
-        ws.row_dimensions[i].height = 32 if i == 2 else 40
+        ws.row_dimensions[i].height = 32 if i == 2 else 64
 
     # Шапка таблицы
     for col_idx, (_, header, width, _, kind) in enumerate(columns, start=1):
@@ -633,7 +682,7 @@ def write_sheet(
             value = total_label
         elif key in SUM_KEYS:
             value = totals.get(key)
-        elif key in ("drr", "drr_ozon"):
+        elif key in ("drr", "drr_promo"):
             value = totals.get(key)
         cell = ws.cell(row=total_row, column=col_idx, value=value)
         cell.font = FONT_TOTAL
@@ -666,6 +715,7 @@ def build_rows(
     month_sales: dict[str, dict[str, dict[str, Any]]],
     month_present: dict[str, set[str]],
     promo_by_month: dict[str, dict[str, dict[str, Any]]],
+    unit_econ_by_month: dict[str, dict[str, dict[str, Any]]],
     sku_info: dict[str, SkuInfo],
     year: bool,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
@@ -674,7 +724,8 @@ def build_rows(
         for m in months:
             skus |= month_present[m]
             skus |= set(promo_by_month.get(m, {}).keys())
-        # только SKU, у которых была активность (продажи/возвраты/промо с расходом)
+            skus |= set(unit_econ_by_month.get(m, {}).keys())
+        # только SKU, у которых была активность (продажи/возвраты/промо/выручка Ozon)
         active = set()
         for m in months:
             for sku, st in month_sales.get(m, {}).items():
@@ -682,6 +733,9 @@ def build_rows(
                     active.add(sku)
             for sku, pr in promo_by_month.get(m, {}).items():
                 if promo_used(pr):
+                    active.add(sku)
+            for sku, ue in unit_econ_by_month.get(m, {}).items():
+                if (ue.get("total_sales_amount") or 0) > 0 or (ue.get("delivered_qty") or 0) > 0:
                     active.add(sku)
         skus = active
     else:
@@ -693,19 +747,27 @@ def build_rows(
         for sku, pr in promo_by_month.get(m, {}).items():
             if promo_used(pr):
                 skus.add(sku)
+        for sku, ue in unit_econ_by_month.get(m, {}).items():
+            if (ue.get("total_sales_amount") or 0) > 0 or (ue.get("delivered_qty") or 0) > 0:
+                skus.add(sku)
 
     result: list[dict[str, Any]] = []
     for sku in skus:
         info = sku_info.get(sku, SkuInfo())
         article = info.articles.most_common(1)[0][0] if info.articles else ""
-        # Название: самое свежее из отчётов, иначе из промо
+        # Название: самое свежее из отчётов, иначе из промо или юнит-экономики
         name = ""
         if info.names:
             name = info.names[max(info.names)]
         if not name and info.promo_names:
             name = info.promo_names[max(info.promo_names)]
         if not name:
-            # на случай, если промо-название не сохранилось
+            for m in months:
+                ue = unit_econ_by_month.get(m, {}).get(sku)
+                if ue and ue.get("name"):
+                    name = ue["name"]
+                    break
+        if not name:
             for m in months:
                 pr = promo_by_month.get(m, {}).get(sku)
                 if pr and pr.get("name"):
@@ -715,6 +777,7 @@ def build_rows(
         prices: list[float] = []
         qty = gross = returns = 0.0
         ad_exp = clicks = views = promo_sales = 0.0
+        ozon_revenue = ozon_delivered = 0.0
         months_used = 0
         for m in months:
             st = month_sales.get(m, {}).get(sku)
@@ -731,6 +794,10 @@ def build_rows(
                 promo_sales += pr["sales"]
                 if promo_used(pr):
                     months_used += 1
+            ue = unit_econ_by_month.get(m, {}).get(sku)
+            if ue:
+                ozon_revenue += ue.get("total_sales_amount") or 0.0
+                ozon_delivered += ue.get("delivered_qty") or 0.0
 
         net = gross - returns
         metrics = price_metrics(prices)
@@ -747,9 +814,11 @@ def build_rows(
                 "clicks": int(round(clicks)) if abs(clicks - round(clicks)) < 1e-6 else round(clicks, 2),
                 "views": int(round(views)) if abs(views - round(views)) < 1e-6 else round(views, 2),
                 "promo_sales": round(promo_sales, 2),
+                "ozon_revenue": round(ozon_revenue, 2),
+                "ozon_delivered_qty": int(round(ozon_delivered)) if abs(ozon_delivered - round(ozon_delivered)) < 1e-6 else ozon_delivered,
                 "net_revenue": round(net, 2),
-                "drr": safe_ratio(ad_exp, net),
-                "drr_ozon": safe_ratio(ad_exp, promo_sales),
+                "drr": safe_ratio(ad_exp, ozon_revenue),
+                "drr_promo": safe_ratio(ad_exp, promo_sales),
             }
         )
 
@@ -761,16 +830,20 @@ def build_rows(
         "clicks": sum(x["clicks"] for x in result),
         "views": sum(x["views"] for x in result),
         "promo_sales": round(sum(x["promo_sales"] for x in result), 2),
+        "ozon_revenue": round(sum(x["ozon_revenue"] for x in result), 2),
         "net_revenue": round(sum(x["net_revenue"] for x in result), 2),
+        "ozon_delivered_qty": sum(x["ozon_delivered_qty"] for x in result),
     }
-    totals["drr"] = safe_ratio(totals["ad_expenses"], totals["net_revenue"])
-    totals["drr_ozon"] = safe_ratio(totals["ad_expenses"], totals["promo_sales"])
+    totals["drr"] = safe_ratio(totals["ad_expenses"], totals["ozon_revenue"])
+    totals["drr_promo"] = safe_ratio(totals["ad_expenses"], totals["promo_sales"])
     if isinstance(totals["qty"], float) and totals["qty"].is_integer():
         totals["qty"] = int(totals["qty"])
     if isinstance(totals["clicks"], float) and totals["clicks"].is_integer():
         totals["clicks"] = int(totals["clicks"])
     if isinstance(totals["views"], float) and totals["views"].is_integer():
         totals["views"] = int(totals["views"])
+    if isinstance(totals["ozon_delivered_qty"], float) and totals["ozon_delivered_qty"].is_integer():
+        totals["ozon_delivered_qty"] = int(totals["ozon_delivered_qty"])
     return result, totals
 
 
@@ -827,11 +900,18 @@ MEMO_PROMO = [
     "• «Оплата за клик использовалась» = «Да», если товар есть в отчёте "
     "«Оплата за клик» за месяц с ненулевыми показателями (показы, клики, "
     "расход, заказы или продажи). Расход при этом может быть 0 ₽.",
-    "• ДРР = расход на «Оплату за клик» / выручка нетто × 100%, где выручка "
-    "нетто = реализация − возвраты.",
-    "• «ДРР Ozon» = расход / продажи в продвижении × 100%.",
+    "• Выручка Ozon в этом отчёте — «Продажи» из юнит-экономики по предельной "
+    "цене (включает бонусы и соинвестирование), а не цена, которую платит "
+    "покупатель. Она может заметно отличаться от выручки нетто.",
+    "• Цены и процентили считаются по «Цене реализации» (что платит покупатель), "
+    "а не по предельной цене.",
+    "• ДРР (общий) = расход на «Оплату за клик» / выручка Ozon × 100%.",
+    "• ДРР в продвижении = расход / продажи в продвижении × 100% (продажи "
+    "в продвижении Ozon тоже считает по предельной цене).",
+    "• Выручка нетто (реализация − возвраты) приведена справочно и в ДРР по "
+    "методике Ozon не используется.",
     "• Пустые процентили — в месяце не было реализованных продаж; пустой ДРР — "
-    "нет базы для расчёта (выручка ≤ 0).",
+    "нет базы для расчёта (выручка Ozon или продажи в продвижении = 0).",
     "• В месячных листах могут быть артикулы с 0 продаж, если по ним была "
     "активность в «Оплате за клик»: это видно по отметке «Да» и расходу.",
 ]
@@ -966,6 +1046,12 @@ def main(argv: list[str] | None = None) -> int:
         help="JSON с аналитикой «Оплата за клик» (по умолчанию — data/ozon_promo_ppc_<start>_<end>.json)",
     )
     ap.add_argument(
+        "--unit-econ-json",
+        type=Path,
+        default=None,
+        help="JSON с юнит-экономикой Ozon по SKU и месяцам (по умолчанию — data/ozon_unit_economics_<start>_<end>.json)",
+    )
+    ap.add_argument(
         "--out",
         type=Path,
         default=None,
@@ -978,6 +1064,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.promo_json is None:
         args.promo_json = PROMO_DIR / (
             f"ozon_promo_ppc_{months[0]}_{months[-1]}.json"
+        )
+    if args.unit_econ_json is None:
+        args.unit_econ_json = PROMO_DIR / (
+            f"ozon_unit_economics_{months[0]}_{months[-1]}.json"
         )
     if args.out is None:
         args.out = OUTPUT_DIR / (
@@ -1076,7 +1166,7 @@ def main(argv: list[str] | None = None) -> int:
         warnings.append(f"Не найден JSON промо: {args.promo_json}")
         promo_raw: dict[str, Any] = {"months": {}}
     else:
-        promo_raw = read_promo_json(args.promo_json)
+        promo_raw = read_months_json(args.promo_json)
 
     for month in months:
         raw_month = promo_raw.get("months", {}).get(month)
@@ -1089,6 +1179,27 @@ def main(argv: list[str] | None = None) -> int:
             info = sku_info[sku]
             if pr.get("name"):
                 info.promo_names[month] = pr["name"]
+
+    # ----- Юнит-экономика (выручка Ozon по предельной цене) -----
+    unit_econ_by_month: dict[str, dict[str, dict[str, Any]]] = {}
+    if not args.unit_econ_json.exists():
+        warnings.append(f"Не найден JSON юнит-экономики: {args.unit_econ_json}")
+        ue_raw: dict[str, Any] = {"months": {}}
+    else:
+        ue_raw = read_months_json(args.unit_econ_json)
+    for month in months:
+        raw_month = ue_raw.get("months", {}).get(month)
+        if raw_month is None:
+            warnings.append(f"{month}: нет данных юнит-экономики в JSON")
+            unit_econ_by_month[month] = {}
+            continue
+        unit_econ_by_month[month] = normalize_unit_economics_month(raw_month)
+        for sku, ue in unit_econ_by_month[month].items():
+            info = sku_info[sku]
+            if ue.get("article"):
+                info.articles[ue["article"]] += 1
+            if ue.get("name"):
+                info.names.setdefault(month, ue["name"])
 
     # Проверка соответствия SKU → артикул
     for sku, info in sku_info.items():
@@ -1123,16 +1234,20 @@ def main(argv: list[str] | None = None) -> int:
             "Продвижение: «Оплата за клик» (PROMOTION_TYPE_COST_PER_CLICK). "
             "«Да» — товар есть в отчёте «Оплата за клик» с ненулевыми показателями "
             "(показы, клики, расход, заказы или продажи); расход при этом может "
-            "быть 0 ₽. ДРР = расход на «Оплату за клик» / выручка нетто "
-            "(реализация − возвраты) × 100%. «ДРР Ozon» = расход / продажи "
-            "в продвижении. Пусто — нет базы для расчёта; пусто в процентилях — "
-            "не было реализованных продаж.",
+            "быть 0 ₽. Процентили — по «Цене реализации» (что платит покупатель). "
+            "Для ДРР используется выручка Ozon: «Продажи» из юнит-экономики по "
+            "предельной цене (с бонусами/соинвестированием), а не выручка нетто. "
+            "ДРР (общий) = расход / выручка Ozon × 100%, ДРР в продвижении = "
+            "расход / продажи в продвижении. Выручка нетто — справочно. Пусто — "
+            "нет базы для расчёта; пусто в процентилях — не было реализованных "
+            "продаж.",
         ]
         rows, totals = build_rows(
             months=[month],
             month_sales=month_sales,
             month_present=month_present,
             promo_by_month=promo_by_month,
+            unit_econ_by_month=unit_econ_by_month,
             sku_info=sku_info,
             year=False,
         )
@@ -1155,6 +1270,7 @@ def main(argv: list[str] | None = None) -> int:
         month_sales=month_sales,
         month_present=month_present,
         promo_by_month=promo_by_month,
+        unit_econ_by_month=unit_econ_by_month,
         sku_info=sku_info,
         year=True,
     )
@@ -1171,9 +1287,11 @@ def main(argv: list[str] | None = None) -> int:
         "Продвижение: «Оплата за клик» (PROMOTION_TYPE_COST_PER_CLICK). "
         "«Да» — был хотя бы один месяц, где товар есть в отчёте «Оплата за клик» "
         "с ненулевыми показателями (показы, клики, расход, заказы или продажи). "
-        "ДРР = суммарный расход / суммарная выручка нетто × 100%. «ДРР Ozon» = "
-        "суммарный расход / суммарные продажи в продвижении. Пусто — нет базы "
-        "для расчёта.",
+        "Для ДРР используется выручка Ozon по предельной цене из юнит-экономики "
+        "(«Продажи» с бонусами/соинвестированием), а не выручка нетто. "
+        "ДРР (общий) = суммарный расход / суммарная выручка Ozon × 100%. "
+        "ДРР в продвижении = суммарный расход / суммарные продажи в продвижении. "
+        "Пусто — нет базы для расчёта.",
     ]
     sheet_name = (
         "За 12 месяцев"
@@ -1203,11 +1321,14 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Листов: {len(wb.sheetnames)} — {', '.join(wb.sheetnames)}")
     print(
         f"Артикулов в годовом листе: {len(year_rows)}; продано {year_totals['qty']} шт; "
+        f"выручка Ozon {year_totals['ozon_revenue']:,.2f} ₽; "
         f"выручка нетто {year_totals['net_revenue']:,.2f} ₽; "
         f"расход на оплату за клик {year_totals['ad_expenses']:,.2f} ₽"
     )
     if year_totals["drr"] is not None:
-        print(f"ДРР за период: {year_totals['drr'] * 100:.2f}%")
+        print(f"ДРР (общий, выручка Ozon): {year_totals['drr'] * 100:.2f}%")
+    if year_totals["drr_promo"] is not None:
+        print(f"ДРР в продвижении: {year_totals['drr_promo'] * 100:.2f}%")
     if warnings:
         print(f"\nПредупреждения ({len(warnings)}):")
         for w in warnings:
@@ -1232,6 +1353,7 @@ def main(argv: list[str] | None = None) -> int:
                 month_sales=month_sales,
                 month_present=month_present,
                 promo_by_month=promo_by_month,
+                unit_econ_by_month=unit_econ_by_month,
                 sku_info=sku_info,
                 year=False,
             )

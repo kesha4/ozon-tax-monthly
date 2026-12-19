@@ -26,12 +26,14 @@
 - медиана, 25-й, 75-й, 90-й процентили и IQR;
 - признак «Оплата за клик использовалась»;
 - расход, клики, показы, продажи в продвижении;
-- выручка нетто, ДРР и «ДРР Ozon».
+- выручка Ozon (по предельной цене), выручка нетто;
+- ДРР (общий) и ДРР в продвижении.
 
 ## Что нужно
 
-- Ozon Seller: доступ к разделам «Финансы → Документы → Отчёты о реализации»
-  и «Продвижение → Аналитика продвижения».
+- Ozon Seller: доступ к разделам «Финансы → Документы → Отчёты о реализации»,
+  «Продвижение → Аналитика продвижения» и
+  «Финансы → Экономика магазина → Юнит-экономика».
 - DSH с браузерным мостом к Chrome (для автоматической выгрузки). Без DSH можно
   скачать отчёты вручную и запустить только Python-скрипт.
 - Python 3.10+ и `openpyxl`.
@@ -75,8 +77,10 @@ window.__OZON_CABINET_CONFIG = {
 const months = ['2025-12', '2026-01'];
 await __ozonPrice.downloadPerOrder(months);
 await __ozonPrice.fetchPpc(months);
+await __ozonPrice.fetchUnitEconomics(months);
 __ozonPrice.dumpBytes(months);
 __ozonPrice.dumpPromoJson();
+__ozonPrice.dumpUnitEconomicsJson();
 ```
 
 `organisationId` виден в `site_network` на странице «Продвижение → Аналитика
@@ -88,6 +92,7 @@ __ozonPrice.dumpPromoJson();
 & $py scripts\ozon_decode_batch.py "<dom.html>" "Анализ цен Ozon\incoming"
 & $py scripts\ozon_price_store_reports.py --source-dir "Анализ цен Ozon\incoming" --dest-root "Документы Ozon"
 & $py scripts\ozon_decode_capture.py "<dom.html>" "Анализ цен Ozon\data\ozon_promo_ppc_2025-12_2026-01.json" --id promodump
+& $py scripts\ozon_decode_capture.py "<dom.html>" "Анализ цен Ozon\data\ozon_unit_economics_2025-12_2026-01.json" --id uedump
 ```
 
 ### 3. Расчёт
@@ -97,6 +102,7 @@ __ozonPrice.dumpPromoJson();
   --start-month 2025-12 --end-month 2026-01 `
   --reports-dir "Документы Ozon" `
   --promo-json "Анализ цен Ozon\data\ozon_promo_ppc_2025-12_2026-01.json" `
+  --unit-econ-json "Анализ цен Ozon\data\ozon_unit_economics_2025-12_2026-01.json" `
   --out "Анализ цен Ozon\Анализ цен Ozon 2025-12_2026-01.xlsx"
 ```
 
@@ -114,8 +120,14 @@ __ozonPrice.dumpPromoJson();
   не смешивай его с подтипами `TOP_PROMOTION` и `STENCILS`.
 - Формат отчётов Ozon меняется; парсер ищет колонки по названиям.
 - Возвраты в распределение цен не входят; цены взвешены по количеству.
-- ДРР = расход на «Оплату за клик» / выручка нетто × 100%.
-- «ДРР Ozon» = расход / продажи в продвижении × 100%.
+- Ozon считает ДРР не от «Цены реализации» (что платит покупатель), а от
+  выручки по **предельной цене**: в юнит-экономике это `total_sales_amount`
+  («Продажи» с бонусами и соинвестированием).
+- **ДРР (общий)** = расход на «Оплату за клик» / выручка Ozon по предельной
+  цене × 100%.
+- **ДРР в продвижении** = расход / «Продажи в продвижении» × 100%.
+- Выручка нетто (реализация − возвраты) остаётся справочной и в ДРР
+  по методике Ozon не используется.
 
 Подробности:
 
