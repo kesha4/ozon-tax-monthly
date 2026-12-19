@@ -623,6 +623,8 @@ def promo_used(row: dict[str, Any] | None) -> bool:
 FILL_TITLE = PatternFill("solid", fgColor="1F4E78")
 FILL_ID = PatternFill("solid", fgColor="1F4E78")
 FILL_PRICE = PatternFill("solid", fgColor="1F6F6B")
+FILL_BUYER = PatternFill("solid", fgColor="2F5597")
+FILL_SELLER = PatternFill("solid", fgColor="548235")
 FILL_PROMO = PatternFill("solid", fgColor="7F6000")
 FILL_REVENUE = PatternFill("solid", fgColor="375623")
 FILL_TOTAL = PatternFill("solid", fgColor="DDEBF7")
@@ -640,6 +642,7 @@ TOTAL_BORDER = Border(
 )
 
 HEADER_ROW = 5
+GROUP_HEADER_ROW = HEADER_ROW - 1
 DATA_START_ROW = HEADER_ROW + 1
 
 # (ключ, заголовок, ширина, формат, тип)
@@ -648,20 +651,29 @@ COMMON_COLS = [
     ("name", "Название товара", 60, None, "id"),
     ("sku", "SKU", 14, None, "id"),
 ]
-PRICE_COLS = [
+QTY_COL = [
     ("qty", "Продано, шт", 11, "#,##0", "price"),
-    ("median", "Медиана цены реализации (покупатель), ₽", 18, "#,##0.00", "price"),
-    ("p25", "25-й процентиль цены реализации (покупатель), ₽", 18, "#,##0.00", "price"),
-    ("p75", "75-й процентиль цены реализации (покупатель), ₽", 18, "#,##0.00", "price"),
-    ("iqr", "IQR цены реализации (P75−P25), ₽", 18, "#,##0.00", "price"),
-    ("p90", "90-й процентиль цены реализации (покупатель), ₽", 18, "#,##0.00", "price"),
+]
+BUYER_PRICE_COLS = [
+    ("p25", "25-й процентиль цены реализации (покупатель), ₽", 18, "#,##0.00", "buyer"),
+    ("median", "Медиана цены реализации (покупатель), ₽", 18, "#,##0.00", "buyer"),
+    ("p75", "75-й процентиль цены реализации (покупатель), ₽", 18, "#,##0.00", "buyer"),
+    ("iqr", "IQR цены реализации (P75−P25), ₽", 18, "#,##0.00", "buyer"),
+    ("p90", "90-й процентиль цены реализации (покупатель), ₽", 18, "#,##0.00", "buyer"),
 ]
 SELLER_PRICE_COLS = [
-    ("seller_median", "Медиана предельной цены (продавец), ₽", 18, "#,##0.00", "price"),
-    ("seller_p25", "25-й процентиль предельной цены (продавец), ₽", 18, "#,##0.00", "price"),
-    ("seller_p75", "75-й процентиль предельной цены (продавец), ₽", 18, "#,##0.00", "price"),
-    ("seller_iqr", "IQR предельной цены (P75−P25), ₽", 18, "#,##0.00", "price"),
-    ("seller_p90", "90-й процентиль предельной цены (продавец), ₽", 18, "#,##0.00", "price"),
+    ("seller_p25", "25-й процентиль предельной цены (продавец), ₽", 18, "#,##0.00", "seller"),
+    ("seller_median", "Медиана предельной цены (продавец), ₽", 18, "#,##0.00", "seller"),
+    ("seller_p75", "75-й процентиль предельной цены (продавец), ₽", 18, "#,##0.00", "seller"),
+    ("seller_iqr", "IQR предельной цены (P75−P25), ₽", 18, "#,##0.00", "seller"),
+    ("seller_p90", "90-й процентиль предельной цены (продавец), ₽", 18, "#,##0.00", "seller"),
+]
+COINVEST_COL = [
+    ("co_invest_median", "Соинвест по медиане", 14, "0.00", "price"),
+]
+GROUP_HEADERS = [
+    ("Цена реализации (покупатель)", "p25", "p90", "buyer"),
+    ("Предельная цена (продавец)", "seller_p25", "seller_p90", "seller"),
 ]
 MONTH_PROMO_COLS = [
     ("promo_used", "Оплата за клик использовалась", 18, None, "promo"),
@@ -685,15 +697,19 @@ REVENUE_COLS = [
     ("drr_promo", "ДРР в продвижении, % (расход / продажи в продвижении)", 22, "0.00%", "revenue"),
 ]
 
-MONTH_COLS = COMMON_COLS + PRICE_COLS + SELLER_PRICE_COLS + MONTH_PROMO_COLS + REVENUE_COLS
-YEAR_COLS = COMMON_COLS + [
+MONTH_COLS = (
+    COMMON_COLS
+    + QTY_COL
+    + BUYER_PRICE_COLS
+    + SELLER_PRICE_COLS
+    + COINVEST_COL
+    + MONTH_PROMO_COLS
+    + REVENUE_COLS
+)
+YEAR_QTY_COL = [
     ("qty", "Продано за 12 мес, шт", 12, "#,##0", "price"),
-    ("median", "Медиана цены реализации (покупатель), ₽", 18, "#,##0.00", "price"),
-    ("p25", "25-й процентиль цены реализации (покупатель), ₽", 18, "#,##0.00", "price"),
-    ("p75", "75-й процентиль цены реализации (покупатель), ₽", 18, "#,##0.00", "price"),
-    ("iqr", "IQR цены реализации (P75−P25), ₽", 18, "#,##0.00", "price"),
-    ("p90", "90-й процентиль цены реализации (покупатель), ₽", 18, "#,##0.00", "price"),
-] + SELLER_PRICE_COLS + YEAR_PROMO_COLS + [
+]
+YEAR_COLS = COMMON_COLS + YEAR_QTY_COL + BUYER_PRICE_COLS + SELLER_PRICE_COLS + COINVEST_COL + YEAR_PROMO_COLS + [
     ("ozon_revenue", "Выручка Ozon за 12 мес (по предельной цене), ₽", 20, "#,##0.00", "revenue"),
     ("net_revenue", "Выручка нетто за 12 мес, ₽", 17, "#,##0.00", "revenue"),
     ("drr", "ДРР за 12 мес (общий), %", 18, "0.00%", "revenue"),
@@ -714,6 +730,10 @@ SUM_KEYS = {
 def header_fill(kind: str) -> PatternFill:
     if kind == "price":
         return FILL_PRICE
+    if kind == "buyer":
+        return FILL_BUYER
+    if kind == "seller":
+        return FILL_SELLER
     if kind == "promo":
         return FILL_PROMO
     if kind == "revenue":
@@ -734,6 +754,10 @@ def write_sheet(
 ) -> None:
     ncols = len(columns)
     last_col = get_column_letter(ncols)
+    if len(notes) > GROUP_HEADER_ROW - 2:
+        raise ValueError(
+            "Слишком много строк пояснений: они перекроют общий заголовок блоков"
+        )
 
     # Заголовок
     ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=ncols)
@@ -750,6 +774,34 @@ def write_sheet(
         c.font = FONT_NOTE
         c.alignment = Alignment(horizontal="left", vertical="top", wrap_text=True)
         ws.row_dimensions[i].height = 32 if i == 2 else 64
+
+    # Общие заголовки над блоками покупателя и продавца
+    key_to_col = {key: i for i, (key, *_rest) in enumerate(columns, start=1)}
+    for label, start_key, end_key, kind in GROUP_HEADERS:
+        if start_key not in key_to_col or end_key not in key_to_col:
+            continue
+        start_col = key_to_col[start_key]
+        end_col = key_to_col[end_key]
+        if end_col < start_col:
+            start_col, end_col = end_col, start_col
+        for col_idx in range(start_col, end_col + 1):
+            cell = ws.cell(row=GROUP_HEADER_ROW, column=col_idx)
+            cell.border = BORDER
+            cell.fill = header_fill(kind)
+            cell.font = FONT_HEADER
+        ws.merge_cells(
+            start_row=GROUP_HEADER_ROW,
+            start_column=start_col,
+            end_row=GROUP_HEADER_ROW,
+            end_column=end_col,
+        )
+        cell = ws.cell(row=GROUP_HEADER_ROW, column=start_col, value=label)
+        cell.font = FONT_HEADER
+        cell.fill = header_fill(kind)
+        cell.alignment = Alignment(
+            horizontal="center", vertical="center", wrap_text=True
+        )
+    ws.row_dimensions[GROUP_HEADER_ROW].height = 22
 
     # Шапка таблицы
     for col_idx, (_, header, width, _, kind) in enumerate(columns, start=1):
@@ -932,6 +984,11 @@ def build_rows(
         seller_metrics = {
             f"seller_{key}": value for key, value in seller_metrics.items()
         }
+        buyer_median = metrics.get("median")
+        seller_median = seller_metrics.get("seller_median")
+        co_invest_median = None
+        if seller_median is not None and buyer_median not in (None, 0):
+            co_invest_median = round(seller_median / buyer_median, 4)
         result.append(
             {
                 "article": article,
@@ -940,6 +997,7 @@ def build_rows(
                 "qty": int(round(qty)) if abs(qty - round(qty)) < 1e-6 else qty,
                 **metrics,
                 **seller_metrics,
+                "co_invest_median": co_invest_median,
                 "promo_used": "Да" if months_used > 0 else "Нет",
                 "months_used": months_used,
                 "ad_expenses": round(ad_exp, 2),
@@ -1023,7 +1081,11 @@ MEMO_HOW = [
     "«Отчета по начислениям», строки «Сумма реализации». Это цена продавца "
     "на единицу товара, а не сумма, которую платит покупатель.",
     "• Процентили рассчитаны отдельно по обеим базам: сначала по цене "
-    "реализации, затем по предельной цене.",
+    "реализации, затем по предельной цене. Внутри каждого блока порядок: "
+    "25-й процентиль, медиана, 75-й процентиль, IQR, 90-й процентиль.",
+    "• «Соинвест по медиане» = медиана предельной цены (продавец) / медиана цены "
+    "реализации (покупатель). Это коэффициент: 1 — цены совпадают, больше 1 — "
+    "предельная цена выше цены покупателя.",
     "• Каждая цена учитывается столько раз, сколько единиц товара продано "
     "по ней (взвешивание по количеству). Возвраты в распределение не входят.",
     "• Процентили — линейная интерполяция (аналог numpy.percentile(..., "
@@ -1476,12 +1538,16 @@ def main(argv: list[str] | None = None) -> int:
             "реализации», колонка «Предельная цена» × количество. В распределении — "
             "только реализованные продажи; возвраты не входят. Обе базы взвешены "
             "по количеству. Процентили — линейная интерполяция; P25/P75 — границы "
-            "коридора 50% продаж, P90 — потолок.",
+            "коридора 50% продаж, P90 — потолок. Блоки покупателя и продавца "
+            "объединены общими заголовками.",
             "Продвижение: «Оплата за клик» (PROMOTION_TYPE_COST_PER_CLICK). "
             "«Да» — товар есть в отчёте «Оплата за клик» с ненулевыми показателями "
             "(показы, клики, расход, заказы или продажи); расход при этом может "
             "быть 0 ₽. Процентили рассчитаны по двум базам: цена реализации "
-            "(покупатель) и предельная цена (продавец). Для ДРР используется "
+            "(покупатель) и предельная цена (продавец); внутри блока порядок: "
+            "25-й процентиль, медиана, 75-й процентиль, IQR, 90-й процентиль. "
+            "«Соинвест по медиане» = медиана продавца / медиана покупателя. "
+            "Для ДРР используется "
             "выручка Ozon: «Продажи» из юнит-экономики по предельной цене "
             "(с бонусами/соинвестированием), а не выручка нетто. ДРР (общий) = "
             "расход / выручка Ozon × 100%, ДРР в продвижении = расход / продажи "
@@ -1533,12 +1599,14 @@ def main(argv: list[str] | None = None) -> int:
         "реализации», колонка «Предельная цена». В распределении — все "
         "реализованные продажи за период; возвраты не входят; обе базы взвешены "
         "по количеству. Процентили — по объединённой выборке, а не как среднее "
-        "месячных.",
+        "месячных. Блоки покупателя и продавца объединены общими заголовками.",
         "Продвижение: «Оплата за клик» (PROMOTION_TYPE_COST_PER_CLICK). "
         "«Да» — был хотя бы один месяц, где товар есть в отчёте «Оплата за клик» "
         "с ненулевыми показателями (показы, клики, расход, заказы или продажи). "
         "Процентили — по двум базам: цена реализации (покупатель) и предельная "
-        "цена (продавец). Для ДРР используется выручка Ozon по предельной цене "
+        "цена (продавец); внутри блока порядок: 25-й процентиль, медиана, 75-й "
+        "процентиль, IQR, 90-й процентиль. «Соинвест по медиане» = медиана "
+        "продавца / медиана покупателя. Для ДРР используется выручка Ozon по предельной цене "
         "из юнит-экономики («Продажи» с бонусами/соинвестированием), а не "
         "выручка нетто. ДРР (общий) = суммарный расход / суммарная выручка Ozon "
         "× 100%. ДРР в продвижении = суммарный расход / суммарные продажи "

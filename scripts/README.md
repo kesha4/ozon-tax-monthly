@@ -37,7 +37,7 @@ python -m pip install -r requirements.txt
 | `sync_skills.py` | Синхронизация общего слоя `shared/ozon-cabinet/` в навыки и сборка `ozon_price_bridge.js`. |
 | `bridge_core.js` | Копия общего слоя Ozon Cabinet из `shared/ozon-cabinet/`. |
 | `ozon_price_bridge.js` | Сгенерированный браузерный мост: `bridge_core.js` + `ozon_price_extension.js`. Не редактировать вручную. |
-| `ozon_price_percentiles.py` | Медиана, 25/75/90-й процентили по цене реализации (покупатель) и предельной цене (продавец), ДРР по выручке Ozon и XLSX: 12 месяцев + годовой лист + «Памятка». |
+| `ozon_price_percentiles.py` | 25/75/90-й процентили и медиана по цене реализации (покупатель) и предельной цене (продавец), «Соинвест по медиане», ДРР по выручке Ozon и XLSX: 12 месяцев + годовой лист + «Памятка». |
 | `ozon_price_store_reports.py` | Раскладывает расшифрованные отчёты о реализации по папкам месяцев. |
 | `ozon_decode_capture.py` | Восстановление одного файла из DOM-снимка `site_capture` (копия из shared). |
 | `ozon_decode_batch.py` | Восстановление нескольких файлов из одного DOM-снимка (копия из shared). |

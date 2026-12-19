@@ -5,7 +5,7 @@
 | `bridge_core.js` | Общий слой Ozon Cabinet: конфиг, заголовки, self-reports, dump в DOM. |
 | `ozon_price_extension.js` | Расширение для цен и «Оплаты за клик» (без общего кода). |
 | `ozon_price_bridge.js` | Готовая сборка `bridge_core.js` + `ozon_price_extension.js`; собрана `sync_skills.py`. |
-| `ozon_price_percentiles.py` | Медиана, 25/75/90-й процентили по цене реализации и предельной цене, ДРР; XLSX с месяцами, годовым листом и памяткой. |
+| `ozon_price_percentiles.py` | 25/75/90-й процентили и медиана по цене реализации и предельной цене, «Соинвест по медиане», ДРР; XLSX с месяцами, годовым листом и памяткой. |
 | `ozon_price_store_reports.py` | Раскладывает расшифрованные отчёты по папкам `YYYY-MM` или `YYYY/MM`. |
 | `ozon_decode_batch.py` | Восстанавливает несколько xlsx/pdf из DOM-снимка `site_capture`. |
 | `ozon_decode_capture.py` | Восстанавливает один файл из DOM-снимка. |
