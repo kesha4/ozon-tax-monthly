@@ -23,7 +23,8 @@
 На каждом листе по артикулу:
 
 - продано, шт;
-- медиана, 25-й, 75-й, 90-й процентили и IQR;
+- два блока процентилей: по цене реализации (покупатель) и по предельной цене
+  (продавец) — медиана, 25-й, 75-й, 90-й процентили и IQR;
 - признак «Оплата за клик использовалась»;
 - расход, клики, показы, продажи в продвижении;
 - выручка Ozon (по предельной цене), выручка нетто;
@@ -32,8 +33,9 @@
 ## Что нужно
 
 - Ozon Seller: доступ к разделам «Финансы → Документы → Отчёты о реализации»,
-  «Продвижение → Аналитика продвижения» и
-  «Финансы → Экономика магазина → Юнит-экономика».
+  «Продвижение → Аналитика продвижения»,
+  «Финансы → Экономика магазина → Юнит-экономика» и
+  «Финансы → Экономика магазина → Скачать отчёт → Отчёт по начислениям».
 - DSH с браузерным мостом к Chrome (для автоматической выгрузки). Без DSH можно
   скачать отчёты вручную и запустить только Python-скрипт.
 - Python 3.10+ и `openpyxl`.
@@ -78,9 +80,11 @@ const months = ['2025-12', '2026-01'];
 await __ozonPrice.downloadPerOrder(months);
 await __ozonPrice.fetchPpc(months);
 await __ozonPrice.fetchUnitEconomics(months);
+await __ozonPrice.fetchAccruals(months);
 __ozonPrice.dumpBytes(months);
 __ozonPrice.dumpPromoJson();
 __ozonPrice.dumpUnitEconomicsJson();
+__ozonPrice.dumpAccruals(months);
 ```
 
 `organisationId` виден в `site_network` на странице «Продвижение → Аналитика
@@ -93,6 +97,7 @@ __ozonPrice.dumpUnitEconomicsJson();
 & $py scripts\ozon_price_store_reports.py --source-dir "Анализ цен Ozon\incoming" --dest-root "Документы Ozon"
 & $py scripts\ozon_decode_capture.py "<dom.html>" "Анализ цен Ozon\data\ozon_promo_ppc_2025-12_2026-01.json" --id promodump
 & $py scripts\ozon_decode_capture.py "<dom.html>" "Анализ цен Ozon\data\ozon_unit_economics_2025-12_2026-01.json" --id uedump
+& $py scripts\ozon_decode_batch.py "<dom.html>" "Анализ цен Ozon\data\accruals" --id accrualsdump
 ```
 
 ### 3. Расчёт
@@ -103,6 +108,7 @@ __ozonPrice.dumpUnitEconomicsJson();
   --reports-dir "Документы Ozon" `
   --promo-json "Анализ цен Ozon\data\ozon_promo_ppc_2025-12_2026-01.json" `
   --unit-econ-json "Анализ цен Ozon\data\ozon_unit_economics_2025-12_2026-01.json" `
+  --accruals-dir "Анализ цен Ozon\data\accruals" `
   --out "Анализ цен Ozon\Анализ цен Ozon 2025-12_2026-01.xlsx"
 ```
 
@@ -120,6 +126,12 @@ __ozonPrice.dumpUnitEconomicsJson();
   не смешивай его с подтипами `TOP_PROMOTION` и `STENCILS`.
 - Формат отчётов Ozon меняется; парсер ищет колонки по названиям.
 - Возвраты в распределение цен не входят; цены взвешены по количеству.
+- Цена продавца — колонка «Предельная цена» из «Отчета по начислениям»
+  (строки «Сумма реализации»). Блок процентилей по ней сопоставляется с
+  отчётом о реализации по номеру отправления и SKU; лишние отмены/возвраты
+  исключаются.
+- Сумма предельных цен не равна выручке Ozon для ДРР (`total_sales_amount`):
+  это разные показатели, и в отчёте они считаются отдельно.
 - Ozon считает ДРР не от «Цены реализации» (что платит покупатель), а от
   выручки по **предельной цене**: в юнит-экономике это `total_sales_amount`
   («Продажи» с бонусами и соинвестированием).

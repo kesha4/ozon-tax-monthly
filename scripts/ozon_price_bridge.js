@@ -550,6 +550,48 @@
       return results;
     },
 
+    /**
+     * Месячные «Отчеты по начислениям» (XLSX) — источник цены продавца
+     * («Предельная цена» в строках «Сумма реализации»).
+     * Результат: window.__accruals[месяц] = Uint8Array.
+     */
+    async fetchAccruals(months) {
+      window.__accruals = window.__accruals || {};
+      const results = [];
+      for (const month of months) {
+        const { first, last } = cab.monthBounds(month);
+        const url =
+          '/api/site/self-gateway/api/accruals/reports/download' +
+          '?date_from=' +
+          encodeURIComponent(first) +
+          '&date_to=' +
+          encodeURIComponent(last);
+        try {
+          const bytes = await cab.fetchBytes(url, {
+            headers: {
+              accept: 'application/octet-stream, application/json, */*',
+            },
+          });
+          window.__accruals[month] = bytes;
+          results.push({ month, bytes: bytes.length });
+        } catch (e) {
+          results.push({ month, error: String(e) });
+        }
+      }
+      return results;
+    },
+
+    dumpAccruals(months) {
+      const files = {};
+      for (const month of months) {
+        const bytes = window.__accruals && window.__accruals[month];
+        if (!bytes) continue;
+        files[`accruals_${month}.xlsx`] = bytes;
+      }
+      const out = cab.dumpBytes(files, 'accrualsdump');
+      return { months: out.files, base64Length: out.base64Length };
+    },
+
     dumpBytes(months) {
       const files = {};
       for (const month of months) {
