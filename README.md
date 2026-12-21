@@ -155,22 +155,31 @@ python scripts\ozon_analyze_year.py `
 ответе выдача останавливается и требует ручной сверки. `moy-nalog-api` —
 неофициальный клиент; после выдачи проверяйте чеки в личном кабинете.
 
-План можно собрать из годового разбора Ozon:
+План за один месяц собирается из месячного разбора Ozon:
+
+```powershell
+python scripts\moy_nalog_plan_from_month.py `
+  --analysis "Документы Ozon\YYYY-MM\ozon_analysis.json" `
+  --month-dir "Документы Ozon\YYYY-MM" `
+  --output "plans\YYYY-MM.json"
+```
+
+Для годового списка нужен JSON с `year`/`rows`:
 
 ```powershell
 python scripts\moy_nalog_plan_from_ozon.py `
-  --input "Недостающие чеки Ozon 2026.json" `
-  --output "plans\ozon-2026-missing.json"
+  --input "annual-source.json" `
+  --output "plans\ozon-annual.json"
 ```
 
 Затем:
 
 ```powershell
 python scripts\moy_nalog_tool.py auth login
-python scripts\moy_nalog_tool.py plan validate --plan "plans\ozon-2026-missing.json"
-python scripts\moy_nalog_tool.py issue --plan "plans\ozon-2026-missing.json" --limit 1 --confirm
-python scripts\moy_nalog_tool.py issue --plan "plans\ozon-2026-missing.json" --confirm
-python scripts\moy_nalog_tool.py status --plan "plans\ozon-2026-missing.json"
+python scripts\moy_nalog_tool.py plan validate --plan "plans\YYYY-MM.json"
+python scripts\moy_nalog_tool.py issue --plan "plans\YYYY-MM.json" --limit 1 --confirm
+python scripts\moy_nalog_tool.py issue --plan "plans\YYYY-MM.json" --confirm
+python scripts\moy_nalog_tool.py status --plan "plans\YYYY-MM.json"
 ```
 
 Печатные формы и PNG сохраняются в `receipts/<plan_id>/`. Планы, чеки, журнал и
@@ -260,6 +269,7 @@ Chrome открывает диалог сохранения. URL берите и
 │   ├── ozon_analyze.py
 │   ├── ozon_analyze_year.py
 │   ├── moy_nalog_plan_from_ozon.py
+│   ├── moy_nalog_plan_from_month.py
 │   ├── moy_nalog_tool.py
 │   ├── moy_nalog_receipts/
 │   ├── ozon_price_percentiles.py

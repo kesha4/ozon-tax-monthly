@@ -132,13 +132,40 @@ python scripts/moy_nalog_tool.py auth logout
 - после начала работы изменение плана с тем же `plan_id` запрещено: создайте
   новый `plan_id`.
 
+### План за один месяц
+
+Если нужны чеки только за прошлый месяц, годовой разбор не требуется:
+
+```powershell
+python scripts\moy_nalog_plan_from_month.py `
+  --analysis "Документы Ozon\YYYY-MM\ozon_analysis.json" `
+  --month-dir "Документы Ozon\YYYY-MM" `
+  --config config.json `
+  --output "plans\YYYY-MM.json"
+```
+
+Скрипт берёт из месячного анализа:
+
+- реализацию физлицам (`realization_4pct_base`) — один чек ФЛ;
+- выкупы (`buyout_net_6pct`) — один чек ЮЛ;
+- УПД, оплаченный в месяце (`additional_buyout_upd_6pct`) — один чек ЮЛ;
+- выплаты партнёрам (`loyalty.by_partner`) — отдельный чек на каждого банка;
+- компенсации/декомпенсации из папки месяца — один чек ЮЛ.
+
+Дата оплаты УПД ищется по платёжному поручению в отчёте о взаиморасчётах;
+если платёж не найден, используется дата отчёта и выводится предупреждение.
+Акт о премии за баллы автоматически не разбирается — при наличии файла будет
+предупреждение. Проверьте даты и `payment_type` перед выдачей.
+
 ### План из годового разбора Ozon
+
+Если есть JSON годового разбора с `year`/`rows`:
 
 ```powershell
 python scripts/moy_nalog_plan_from_ozon.py `
-  --input "Недостающие чеки Ozon 2026.json" `
-  --output "plans/ozon-2026-missing.json" `
-  --plan-id "ozon-2026-missing"
+  --input "annual-source.json" `
+  --output "plans/ozon-annual.json" `
+  --plan-id "ozon-annual"
 ```
 
 Скрипт только формирует план, не обращается к API и не создаёт чеки. Строки с

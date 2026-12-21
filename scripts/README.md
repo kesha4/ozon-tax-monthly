@@ -37,6 +37,7 @@ python -m pip install -r requirements.txt
 | `ozon_analyze.py` | Месячный разбор: отчёт о реализации, выкупы, возвраты, лояльность партнёров, KCBRAIN и 1%. |
 | `ozon_analyze_year.py` | Годовой разбор недостающих чеков по юрлицам (6%). |
 | `moy_nalog_plan_from_ozon.py` | Собирает JSON-план для «Моего налога» из годового разбора Ozon; поддерживает ФЛ и ЮЛ. |
+| `moy_nalog_plan_from_month.py` | Собирает план за один месяц из `ozon_analysis.json` и компенсационных отчётов. |
 | `moy_nalog_tool.py` | Выдача чеков через `moy-nalog-api`: SMS, план, журнал, защита от дублей, печатная форма и PNG. |
 | `sync_skills.py` | Синхронизация общего слоя `shared/ozon-cabinet/` в навыки, установка `moy-nalog-receipts` и сборка `ozon_price_bridge.js`. |
 | `bridge_core.js` | Копия общего слоя Ozon Cabinet из `shared/ozon-cabinet/`. |
@@ -98,12 +99,21 @@ python scripts\moy_nalog_tool.py plan validate --plan "plans\plan.json"
 python scripts\moy_nalog_tool.py issue --plan "plans\plan.json" --confirm
 ```
 
-План из годового разбора Ozon:
+План за один месяц:
+
+```powershell
+python scripts\moy_nalog_plan_from_month.py `
+  --analysis "Документы Ozon\YYYY-MM\ozon_analysis.json" `
+  --month-dir "Документы Ozon\YYYY-MM" `
+  --output "plans\YYYY-MM.json"
+```
+
+План из годового разбора (если есть JSON с `year`/`rows`):
 
 ```powershell
 python scripts\moy_nalog_plan_from_ozon.py `
-  --input "Недостающие чеки Ozon 2026.json" `
-  --output "plans\ozon-2026-missing.json"
+  --input "annual-source.json" `
+  --output "plans\ozon-annual.json"
 ```
 
 SMS-код вводится только в локальном терминале; агент не должен его получать.
