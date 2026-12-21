@@ -78,6 +78,23 @@ class GatewayTest(unittest.TestCase):
             self.gateway.create_receipt(self.plan.receipts[0])
         self.assertEqual(context.exception.payload["totalAmount"], "1000.00")
 
+    def test_captcha_error_has_clear_hint(self) -> None:
+        from moy_nalog import SMSError
+
+        from moy_nalog_receipts.errors import AuthRequiredError
+
+        class FakeClient:
+            def close(self):
+                pass
+
+            def request_sms_code(self, phone: str):
+                raise SMSError("captchaToken не может быть пустым", code="captcha.check.empty")
+
+        self.gateway._client = FakeClient()
+        with self.assertRaises(AuthRequiredError) as context:
+            self.gateway.request_sms_code("79000000000")
+        self.assertEqual(context.exception.code, "sms_captcha_required")
+
     def test_validation_is_translated(self) -> None:
         from moy_nalog import ValidationError
 

@@ -20,6 +20,15 @@ from .errors import (
 from .plan import PlanReceipt
 
 
+def _is_captcha_error(api_code: str | None, message: str) -> bool:
+    haystack = f"{api_code or ''} {message or ''}".lower()
+    return (
+        "captcha" in haystack
+        or "smartcaptcha" in haystack
+        or ("validation.failed" in haystack and "верификац" in haystack)
+    )
+
+
 class MoyNalogGateway:
     def __init__(self, config: AppConfig) -> None:
         config.ensure_runtime_dirs()
@@ -75,16 +84,32 @@ class MoyNalogGateway:
                 details={"api_code": getattr(exc, "code", None)},
             ) from exc
         except SMSError as exc:
+            api_code = getattr(exc, "code", None)
+            if _is_captcha_error(api_code, str(exc)):
+                raise AuthRequiredError(
+                    "ФНС требует Yandex SmartCaptcha для запроса SMS. "
+                    "Используйте `auth browser` (вход через официальный сайт).",
+                    code="sms_captcha_required",
+                    details={"api_code": api_code},
+                ) from exc
             raise AuthRequiredError(
                 f"Ошибка SMS-авторизации: {exc}",
                 code="sms_error",
-                details={"api_code": getattr(exc, "code", None)},
+                details={"api_code": api_code},
             ) from exc
         except MoyNalogError as exc:
+            api_code = getattr(exc, "code", None)
+            if _is_captcha_error(api_code, str(exc)):
+                raise AuthRequiredError(
+                    "ФНС требует Yandex SmartCaptcha для запроса SMS. "
+                    "Используйте `auth browser` (вход через официальный сайт).",
+                    code="sms_captcha_required",
+                    details={"api_code": api_code},
+                ) from exc
             raise AuthRequiredError(
                 f"Ошибка запроса SMS: {exc}",
                 code="sms_error",
-                details={"api_code": getattr(exc, "code", None)},
+                details={"api_code": api_code},
             ) from exc
 
     def auth_by_sms(self, phone: str, challenge_token: str, code: str) -> Any:

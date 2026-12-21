@@ -64,7 +64,7 @@ python scripts\moy_nalog_plan_from_month.py `
 ## Команды
 
 ```powershell
-python scripts\moy_nalog_tool.py auth login
+python scripts\moy_nalog_tool.py auth browser
 python scripts\moy_nalog_tool.py auth status
 python scripts\moy_nalog_tool.py plan validate --plan "plans\plan.json"
 python scripts\moy_nalog_tool.py plan show --plan "plans\plan.json"
@@ -75,6 +75,10 @@ python scripts\moy_nalog_tool.py reconcile --plan "plans\plan.json"
 python scripts\moy_nalog_tool.py resolve --plan "plans\plan.json" --receipt-id ID --uuid UUID --confirm
 python scripts\moy_nalog_tool.py fetch --plan "plans\plan.json" --receipt-id ID
 ```
+
+`auth browser` — основной способ входа: официальный сайт сам обрабатывает
+Yandex SmartCaptcha. Старый `auth login` по SMS API может вернуть
+`sms_captcha_required`.
 
 ## Статусы
 

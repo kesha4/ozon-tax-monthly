@@ -35,7 +35,8 @@
 python -m pip install -r requirements.txt
 ```
 
-Для сохранения чеков в PNG дополнительно:
+Для сохранения чеков в PNG и входа через официальный сайт (`auth browser`)
+дополнительно:
 
 ```powershell
 python -m pip install -r requirements-moy-nalog-images.txt
@@ -150,10 +151,11 @@ python scripts\ozon_analyze_year.py `
 ## Выдача чеков в «Мой налог»
 
 Инструмент `scripts/moy_nalog_tool.py` создаёт чеки по плану для ФЛ (4%) и
-ЮЛ/ИП (6%) через `moy-nalog-api`. Вход — телефон и SMS, SMS-код вводится
-локально. Чеки не выдаются без `--confirm`, а при дубликате или неизвестном
-ответе выдача останавливается и требует ручной сверки. `moy-nalog-api` —
-неофициальный клиент; после выдачи проверяйте чеки в личном кабинете.
+ЮЛ/ИП (6%) через `moy-nalog-api`. Вход — через официальный сайт в браузере
+(`auth browser`); старый SMS API теперь требует Yandex SmartCaptcha. Чеки не
+выдаются без `--confirm`, а при дубликате или неизвестном ответе выдача
+останавливается и требует ручной сверки. `moy-nalog-api` — неофициальный
+клиент; после выдачи проверяйте чеки в личном кабинете.
 
 План за один месяц собирается из месячного разбора Ozon:
 
@@ -175,7 +177,7 @@ python scripts\moy_nalog_plan_from_ozon.py `
 Затем:
 
 ```powershell
-python scripts\moy_nalog_tool.py auth login
+python scripts\moy_nalog_tool.py auth browser
 python scripts\moy_nalog_tool.py plan validate --plan "plans\YYYY-MM.json"
 python scripts\moy_nalog_tool.py issue --plan "plans\YYYY-MM.json" --limit 1 --confirm
 python scripts\moy_nalog_tool.py issue --plan "plans\YYYY-MM.json" --confirm

@@ -1,6 +1,7 @@
-# Дополнительные зависимости для сохранения чеков в PNG.
+# Дополнительные зависимости для сохранения чеков в PNG и входа через браузер.
 # PDF: PyMuPDF (или установленный в системе pdftoppm).
-# HTML: Playwright + Chromium (после установки пакета выполните:
+# HTML и auth browser: Playwright + Chromium/Chrome (после установки пакета:
 #   python -m playwright install chromium
+# или используйте установленный системный Chrome).
 pymupdf>=1.24
 playwright>=1.40

@@ -94,7 +94,7 @@ python scripts\ozon_analyze_year.py `
 ## Выдача чеков в «Мой налог»
 
 ```powershell
-python scripts\moy_nalog_tool.py auth login
+python scripts\moy_nalog_tool.py auth browser
 python scripts\moy_nalog_tool.py plan validate --plan "plans\plan.json"
 python scripts\moy_nalog_tool.py issue --plan "plans\plan.json" --confirm
 ```
@@ -116,7 +116,9 @@ python scripts\moy_nalog_plan_from_ozon.py `
   --output "plans\ozon-annual.json"
 ```
 
-SMS-код вводится только в локальном терминале; агент не должен его получать.
+Вход через `auth browser` (официальный сайт) или `auth login` (SMS API; с
+18.12.2026 может требовать Yandex SmartCaptcha). SMS-код и CAPTCHA вводит
+только пользователь; агент не должен их получать.
 Без `--confirm` чеки не создаются. При неизвестном результате или дубликате
 `issue` останавливается, а позиция получает статус `unresolved`; для разбора
 используются `reconcile` и ручной `resolve`. Подробно — в

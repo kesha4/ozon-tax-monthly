@@ -92,6 +92,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = auth_sub.add_parser("status", parents=[common], help="Показать состояние сессии.")
     p = auth_sub.add_parser("logout", parents=[common], help="Удалить локальную сессию.")
+    p = auth_sub.add_parser(
+        "browser",
+        parents=[common],
+        help="Войти через официальный сайт в браузере и импортировать сессию.",
+    )
+    p.add_argument("--timeout", type=int, default=600, help="Сколько секунд ждать вход.")
 
     plan_group = sub.add_parser("plan", help="Работа с планом чеков.")
     plan_sub = plan_group.add_subparsers(dest="plan_command", required=True)
@@ -259,6 +265,40 @@ def _auth_logout(args: argparse.Namespace) -> int:
         gateway.close()
 
 
+def _auth_browser(args: argparse.Namespace) -> int:
+    config = load_config(args.config)
+    if not hasattr(args, "timeout") or args.timeout <= 0:
+        raise AuthRequiredError("--timeout должен быть положительным числом.")
+    from .browser_auth import import_session_from_browser
+
+    summary = import_session_from_browser(config, timeout_seconds=args.timeout)
+    gateway = build_gateway(config)
+    try:
+        profile = gateway.get_user_profile()
+        actual_inn = getattr(profile, "inn", None) or gateway.inn
+        expected = config.expected_inn or config.seller_inn
+        if expected and actual_inn and str(actual_inn) != str(expected):
+            gateway.clear_session()
+            raise AuthRequiredError(
+                "Сессия принадлежит другому пользователю; импорт отменён.",
+                code="inn_mismatch",
+                details={"expected_inn": mask_inn(expected), "actual_inn": mask_inn(actual_inn)},
+            )
+        _print_json(
+            {
+                "ok": True,
+                "status": "session_imported",
+                "inn_masked": mask_inn(actual_inn),
+                "phone_masked": mask_phone(getattr(profile, "phone", None) or config.phone),
+                "session_file": summary["session_file"],
+            },
+            pretty=args.pretty,
+        )
+        return 0
+    finally:
+        gateway.close()
+
+
 def _plan_command(args: argparse.Namespace) -> int:
     config = load_config(args.config)
     plan = load_plan(args.plan, config.tz)
@@ -296,6 +336,8 @@ def _dispatch(args: argparse.Namespace) -> int:
             return _auth_status(args)
         if args.auth_command == "logout":
             return _auth_logout(args)
+        if args.auth_command == "browser":
+            return _auth_browser(args)
         raise PlanValidationError(f"Неизвестная команда auth: {args.auth_command}")
     if args.command == "plan":
         return _plan_command(args)
