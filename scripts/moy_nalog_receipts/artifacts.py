@@ -77,13 +77,16 @@ class ArtifactManager:
         json_bytes: bytes | None,
         print_bytes: bytes | None,
         renderers: dict[str, Callable[[Path, Path, int], None]] | None = None,
+        target_dir: Path | None = None,
     ) -> ArtifactResult:
         result = ArtifactResult()
         plan_part = _safe_part(plan_id)
         receipt_part = _safe_part(receipt_id)
         uuid_part = _safe_part(receipt_uuid)
         base = f"{receipt_part}__{uuid_part}"
-        target_dir = self.config.receipts_dir / plan_part
+        target_dir = (
+            Path(target_dir) if target_dir is not None else self.config.receipts_dir / plan_part
+        )
         try:
             target_dir.mkdir(parents=True, exist_ok=True)
         except OSError as exc:

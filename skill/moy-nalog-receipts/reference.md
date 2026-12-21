@@ -76,11 +76,21 @@ python scripts\moy_nalog_tool.py status --plan "plans\plan.json"
 python scripts\moy_nalog_tool.py reconcile --plan "plans\plan.json"
 python scripts\moy_nalog_tool.py resolve --plan "plans\plan.json" --receipt-id ID --uuid UUID --confirm
 python scripts\moy_nalog_tool.py fetch --plan "plans\plan.json" --receipt-id ID
+python scripts\moy_nalog_tool.py export --year 2026 --output "receipts\export-2026"
 ```
 
 `auth browser` — основной способ входа: официальный сайт сам обрабатывает
 Yandex SmartCaptcha. Старый `auth login` по SMS API может вернуть
 `sms_captcha_required`.
+
+## Выгрузка за период
+
+`export --year YYYY` или `export --from YYYY-MM-DD --to YYYY-MM-DD`.
+Команда не требует плана: она листает `/incomes` по 50, фильтрует по
+локальной дате, сохраняет `<дата>__<uuid>.png` и `.json`, пишет
+`receipts.csv` и `README.md`. Аннулированные чеки включаются с пометкой.
+Повторный запуск не перекачивает существующие файлы; `--force` перекачивает,
+`--delay` задаёт паузу (по умолчанию 1 с). Код 6 — не все PNG/JSON сохранены.
 
 ## Статусы
 
@@ -112,6 +122,8 @@ Yandex SmartCaptcha. Старый `auth login` по SMS API может верн�
 - `receipts/<plan_id>/<receipt_id>__<uuid>.png` — изображение (а если API
   вернул готовый PNG, то одновременно и исходная печатная форма);
 - `receipts/<plan_id>/<receipt_id>__<uuid>.json` — JSON чека, если получен;
+- `receipts/export-.../<дата>__<uuid>.png|json`, `receipts.csv`, `README.md` —
+  выгрузка `export`;
 - `.secrets/moy-nalog-session.json` — сессия;
 - `.secrets/moy-nalog-journal.sqlite3` — журнал.
 

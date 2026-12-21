@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
 from .config import AppConfig
@@ -271,6 +272,55 @@ class MoyNalogGateway:
                 f"Не удалось найти кандидатов: {exc}",
                 details={"api_code": getattr(exc, "code", None)},
             ) from exc
+
+    def list_incomes(
+        self,
+        *,
+        from_date: datetime,
+        to_date: datetime,
+        offset: int = 0,
+        limit: int = 50,
+    ) -> dict[str, Any]:
+        from moy_nalog import AuthenticationError, MoyNalogError, ValidationError
+
+        try:
+            incomes = self._client.get_incomes(
+                from_date=from_date,
+                to_date=to_date,
+                offset=offset,
+                limit=limit,
+            )
+        except AuthenticationError as exc:
+            raise AuthRequiredError(
+                "Сессия недействительна. Выполните auth login.",
+                code="not_authenticated",
+                details={"api_code": getattr(exc, "code", None)},
+            ) from exc
+        except ValidationError as exc:
+            raise PlanValidationError(
+                f"Некорректный период или параметры списка доходов: {exc}",
+                code="income_list_invalid",
+                details={"api_code": getattr(exc, "code", None)},
+            ) from exc
+        except MoyNalogError as exc:
+            raise ApiError(
+                f"Не удалось получить список доходов: {exc}",
+                details={"api_code": getattr(exc, "code", None)},
+            ) from exc
+
+        items: list[dict[str, Any]] = []
+        for receipt in getattr(incomes, "items", []) or []:
+            if hasattr(receipt, "model_dump"):
+                items.append(receipt.model_dump(mode="json"))
+            elif isinstance(receipt, dict):
+                items.append(dict(receipt))
+        return {
+            "items": items,
+            "has_more": bool(getattr(incomes, "has_more", False)),
+            "offset": int(getattr(incomes, "offset", offset)),
+            "limit": int(getattr(incomes, "limit", limit)),
+            "total": getattr(incomes, "total", None),
+        }
 
     def get_receipt(self, receipt_uuid: str) -> dict[str, Any] | None:
         from moy_nalog import AuthenticationError, MoyNalogError

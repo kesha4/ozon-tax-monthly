@@ -130,8 +130,14 @@ class FakeGateway:
         self.raise_on_create: Exception | None = None
         self.candidates: list[dict[str, Any]] = []
         self.fail_downloads = False
+        self.fail_print = False
+        self.fail_json = False
         self.print_bytes = b"%PDF-1.4 fake"
         self.profile_phone = "+79000000000"
+        self.incomes: list[dict[str, Any]] = []
+        self.income_page_size: int | None = None
+        self.list_incomes_calls: list[dict[str, Any]] = []
+        self.download_calls: list[tuple[str, str]] = []
 
     def get_user_profile(self) -> Any:
         return SimpleNamespace(inn=self.inn, phone=self.profile_phone)
@@ -158,8 +164,40 @@ class FakeGateway:
     def get_receipt(self, receipt_uuid: str) -> dict[str, Any] | None:
         return self.receipt_data.get(receipt_uuid)
 
+    def list_incomes(
+        self,
+        *,
+        from_date: Any,
+        to_date: Any,
+        offset: int = 0,
+        limit: int = 50,
+    ) -> dict[str, Any]:
+        self.list_incomes_calls.append(
+            {
+                "from_date": from_date,
+                "to_date": to_date,
+                "offset": offset,
+                "limit": limit,
+            }
+        )
+        page_size = self.income_page_size or limit
+        page = self.incomes[offset : offset + page_size]
+        next_offset = offset + len(page)
+        return {
+            "items": page,
+            "has_more": next_offset < len(self.incomes),
+            "offset": offset,
+            "limit": limit,
+            "total": len(self.incomes),
+        }
+
     def download_receipt_raw(self, receipt_uuid: str, format: str = "json") -> bytes | None:
+        self.download_calls.append((receipt_uuid, format))
         if self.fail_downloads:
+            return None
+        if format == "print" and self.fail_print:
+            return None
+        if format == "json" and self.fail_json:
             return None
         if format == "json":
             data = self.receipt_data.get(receipt_uuid, {})

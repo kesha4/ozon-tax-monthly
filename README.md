@@ -184,6 +184,17 @@ python scripts\moy_nalog_tool.py issue --plan "plans\YYYY-MM.json" --confirm
 python scripts\moy_nalog_tool.py status --plan "plans\YYYY-MM.json"
 ```
 
+Выгрузить все уже сформированные чеки за год (включая созданные вне
+инструмента) можно командой:
+
+```powershell
+python scripts\moy_nalog_tool.py export --year 2026 --output "receipts\export-2026"
+```
+
+Она сохраняет PNG и JSON по каждому чеку, а также `receipts.csv` и `README.md`.
+Повторный запуск не перекачивает существующие файлы; `--force` перекачивает,
+`--delay` задаёт паузу между запросами.
+
 Печатные формы и PNG сохраняются в `receipts/<plan_id>/`. Планы, чеки, журнал и
 сессия исключены из git. Навык DSH для выдачи — `skill/moy-nalog-receipts`;
 подробности, коды возврата и сценарий ручной сверки — в

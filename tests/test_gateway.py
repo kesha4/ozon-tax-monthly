@@ -95,6 +95,55 @@ class GatewayTest(unittest.TestCase):
             self.gateway.request_sms_code("79000000000")
         self.assertEqual(context.exception.code, "sms_captcha_required")
 
+    def test_income_list_is_converted(self) -> None:
+        from datetime import datetime, timezone
+
+        from moy_nalog import IncomeList
+
+        class FakeClient:
+            def __init__(self) -> None:
+                self.kwargs = None
+
+            def close(self):
+                pass
+
+            def get_incomes(self, **kwargs):
+                self.kwargs = kwargs
+                return IncomeList.model_validate(
+                    {
+                        "content": [
+                            {
+                                "approvedReceiptUuid": "u-1",
+                                "totalAmount": 100.5,
+                                "operationTime": "2026-01-31T12:00:00+03:00",
+                                "paymentType": "WIRE",
+                                "incomeType": "FROM_LEGAL_ENTITY",
+                                "services": [
+                                    {"name": "Услуга", "amount": 100.5, "quantity": 1}
+                                ],
+                            }
+                        ],
+                        "hasMore": True,
+                        "currentOffset": 0,
+                        "currentLimit": 50,
+                        "totalCount": 2,
+                    }
+                )
+
+        fake = FakeClient()
+        self.gateway._client = fake
+        result = self.gateway.list_incomes(
+            from_date=datetime(2026, 1, 1, tzinfo=timezone.utc),
+            to_date=datetime(2026, 12, 31, tzinfo=timezone.utc),
+            offset=0,
+            limit=50,
+        )
+        self.assertEqual(result["items"][0]["uuid"], "u-1")
+        self.assertEqual(result["items"][0]["total_amount"], "100.5")
+        self.assertTrue(result["has_more"])
+        self.assertEqual(result["total"], 2)
+        self.assertEqual(fake.kwargs["limit"], 50)
+
     def test_validation_is_translated(self) -> None:
         from moy_nalog import ValidationError
 

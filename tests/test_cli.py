@@ -108,6 +108,53 @@ class CliTest(unittest.TestCase):
         self.assertNotIn("123456", out)
         self.assertNotIn("challenge-token", out)
 
+    def test_export_year_with_fake_gateway(self) -> None:
+        gateway = FakeGateway()
+        gateway.print_bytes = b"\x89PNG\r\n\x1a\nfake"
+        gateway.incomes = [
+            {
+                "uuid": "u-1",
+                "total_amount": "100.00",
+                "operation_time": "2026-01-31T12:00:00+03:00",
+                "payment_type": "WIRE",
+                "income_type": "FROM_LEGAL_ENTITY",
+                "services": [{"name": "Услуга", "amount": "100.00", "quantity": 1}],
+                "cancellation_info": None,
+            }
+        ]
+        gateway.receipt_data = {
+            "u-1": {
+                "receiptId": "u-1",
+                "totalAmount": "100.00",
+                "operationTime": "2026-01-31T12:00:00+03:00",
+                "paymentType": "WIRE",
+                "incomeType": "FROM_LEGAL_ENTITY",
+                "clientInn": "7700000000",
+                "clientDisplayName": "ООО «Ромашка»",
+                "services": [{"name": "Услуга", "amount": "100.00", "quantity": 1}],
+                "cancellationInfo": None,
+            }
+        }
+        output = self.tmp_path / "export-cli"
+        with patch("moy_nalog_receipts.cli.build_gateway", return_value=gateway):
+            code, out, err = self.run_cli(
+                "export",
+                "--year",
+                "2026",
+                "--output",
+                str(output),
+                "--delay",
+                "0",
+                "--config",
+                str(self.config.config_path),
+            )
+        self.assertEqual(code, 0, err)
+        payload = json.loads(out)
+        self.assertEqual(payload["receipts"], 1)
+        self.assertEqual(payload["total_amount"], "100.00")
+        self.assertTrue((output / "2026-01-31__u-1.png").exists())
+        self.assertTrue((output / "README.md").exists())
+
     def test_auth_status_with_fake_gateway(self) -> None:
         gateway = FakeGateway()
         with patch("moy_nalog_receipts.cli.build_gateway", return_value=gateway):

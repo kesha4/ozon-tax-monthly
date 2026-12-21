@@ -6,11 +6,13 @@ import argparse
 import getpass
 import json
 import sys
+from datetime import date
 from pathlib import Path
 from typing import Any
 
 from .config import AppConfig, load_config
 from .errors import AuthRequiredError, PlanValidationError, ToolError
+from .export import EXPORT_REQUEST_DELAY_SECONDS, ReceiptExporter
 from .journal import Journal
 from .plan import Plan, load_plan
 from .service import ReceiptService, ensure_expected_inn
@@ -44,6 +46,13 @@ def _print_json(payload: dict[str, Any], *, pretty: bool, stream: Any = None) ->
     )
     target.write("\n")
     target.flush()
+
+
+def _parse_date_arg(value: str) -> date:
+    try:
+        return date.fromisoformat(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("Дата должна быть в формате YYYY-MM-DD.") from exc
 
 
 def _read_line(prompt: str) -> str:
@@ -131,6 +140,42 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("status", parents=[common], help="Показать статус плана.")
     p.add_argument("--plan", type=Path, required=True)
+
+    p = sub.add_parser(
+        "export",
+        parents=[common],
+        help="Выгрузить все доходы за период: PNG/JSON, CSV и отчёт.",
+    )
+    p.add_argument("--year", type=int, default=None, help="Год целиком, например 2026.")
+    p.add_argument(
+        "--from",
+        dest="date_from",
+        type=_parse_date_arg,
+        metavar="YYYY-MM-DD",
+        default=None,
+        help="Начало периода в формате YYYY-MM-DD.",
+    )
+    p.add_argument(
+        "--to",
+        dest="date_to",
+        type=_parse_date_arg,
+        metavar="YYYY-MM-DD",
+        default=None,
+        help="Конец периода в формате YYYY-MM-DD.",
+    )
+    p.add_argument(
+        "--output",
+        type=Path,
+        default=None,
+        help="Каталог выгрузки; по умолчанию receipts/export-....",
+    )
+    p.add_argument(
+        "--delay",
+        type=float,
+        default=EXPORT_REQUEST_DELAY_SECONDS,
+        help="Пауза между запросами, секунд (по умолчанию 1).",
+    )
+    p.add_argument("--force", action="store_true", help="Перекачать уже сохранённые файлы.")
 
     p = sub.add_parser("reset", parents=[common], help="Вернуть позицию в pending (админ).")
     p.add_argument("--plan", type=Path, required=True)
@@ -328,6 +373,44 @@ def _status_command(args: argparse.Namespace) -> int:
         journal.close()
 
 
+def _export_command(args: argparse.Namespace) -> int:
+    config = load_config(args.config)
+    if args.year is not None:
+        if args.date_from is not None or args.date_to is not None:
+            raise PlanValidationError(
+                "Укажите либо --year, либо пару --from/--to, но не всё сразу."
+            )
+        try:
+            date_from = date(args.year, 1, 1)
+            date_to = date(args.year, 12, 31)
+        except ValueError as exc:
+            raise PlanValidationError(f"Некорректный год: {args.year}.") from exc
+        default_output = config.receipts_dir / f"export-{args.year}"
+    else:
+        if args.date_from is None or args.date_to is None:
+            raise PlanValidationError(
+                "Нужно указать --year или оба параметра --from и --to."
+            )
+        date_from = args.date_from
+        date_to = args.date_to
+        default_output = config.receipts_dir / f"export-{date_from:%Y%m%d}-{date_to:%Y%m%d}"
+    if date_from > date_to:
+        raise PlanValidationError("--from не может быть позже --to.")
+    if args.delay < 0:
+        raise PlanValidationError("--delay не может быть отрицательным.")
+    output = args.output if args.output is not None else default_output
+    if not output.is_absolute():
+        output = config.project_root / output
+    gateway = build_gateway(config)
+    try:
+        exporter = ReceiptExporter(config, gateway, delay=args.delay, force=args.force)
+        result = exporter.export(date_from=date_from, date_to=date_to, output=output)
+        _print_json(result, pretty=args.pretty)
+        return int(result.get("exit_code", 0))
+    finally:
+        gateway.close()
+
+
 def _dispatch(args: argparse.Namespace) -> int:
     if args.command == "auth":
         if args.auth_command == "login":
@@ -341,6 +424,8 @@ def _dispatch(args: argparse.Namespace) -> int:
         raise PlanValidationError(f"Неизвестная команда auth: {args.auth_command}")
     if args.command == "plan":
         return _plan_command(args)
+    if args.command == "export":
+        return _export_command(args)
     if args.command == "status":
         return _status_command(args)
     return _journal_command(args)
