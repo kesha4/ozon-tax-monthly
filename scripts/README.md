@@ -38,7 +38,7 @@ python -m pip install -r requirements.txt
 | `ozon_analyze_year.py` | Годовой разбор недостающих чеков по юрлицам (6%). |
 | `moy_nalog_plan_from_ozon.py` | Собирает JSON-план для «Моего налога» из годового разбора Ozon; поддерживает ФЛ и ЮЛ. |
 | `moy_nalog_tool.py` | Выдача чеков через `moy-nalog-api`: SMS, план, журнал, защита от дублей, печатная форма и PNG. |
-| `sync_skills.py` | Синхронизация общего слоя `shared/ozon-cabinet/` в навыки и сборка `ozon_price_bridge.js`. |
+| `sync_skills.py` | Синхронизация общего слоя `shared/ozon-cabinet/` в навыки, установка `moy-nalog-receipts` и сборка `ozon_price_bridge.js`. |
 | `bridge_core.js` | Копия общего слоя Ozon Cabinet из `shared/ozon-cabinet/`. |
 | `ozon_price_bridge.js` | Сгенерированный браузерный мост: `bridge_core.js` + `ozon_price_extension.js`. Не редактировать вручную. |
 | `ozon_price_percentiles.py` | 25/75/90-й процентили и медиана по цене реализации (покупатель) и предельной цене (продавец), «Соинвест по медиане», ДРР по выручке Ozon и XLSX: 12 месяцев + годовой лист + «Памятка». |

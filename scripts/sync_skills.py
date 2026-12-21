@@ -10,6 +10,7 @@
   - собирает skill/ozon-price-percentiles/scripts/ozon_price_bridge.js
     из bridge_core.js + ozon_price_extension.js;
   - копирует tax-сниппеты bridge_snippets.js в навык ozon-tax-monthly;
+  - устанавливает отдельный навык moy-nalog-receipts;
   - с флагом --install дополнительно обновляет установленные копии
     в ~/.dsh/skills/.
 
@@ -28,6 +29,7 @@ SHARED = ROOT / "shared" / "ozon-cabinet"
 SKILLS = ROOT / "skill"
 PRICE_SKILL = SKILLS / "ozon-price-percentiles"
 TAX_SKILL = SKILLS / "ozon-tax-monthly"
+RECEIPTS_SKILL = SKILLS / "moy-nalog-receipts"
 INSTALLED_ROOT = Path.home() / ".dsh" / "skills"
 
 COMMON_FILES = (
@@ -103,6 +105,20 @@ def copy_installed_tax_common() -> None:
     print(f"  обновлены общие файлы установленного навыка: {dst}")
 
 
+def copy_installed_skill(skill_dir: Path) -> None:
+    """Скопировать навык целиком в ~/.dsh/skills (включая новый)."""
+    if not skill_dir.is_dir():
+        print(f"  ПРОПУСК (нет навыка): {skill_dir}")
+        return
+    dst = INSTALLED_ROOT / skill_dir.name
+    for src in skill_dir.rglob("*"):
+        if src.is_dir():
+            continue
+        rel = src.relative_to(skill_dir)
+        copy_file(src, dst / rel)
+    print(f"  установлен/обновлён навык: {dst}")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument(
@@ -142,6 +158,7 @@ def main() -> int:
         print("Обновляю установленные навыки...")
         copy_installed_price_skill()
         copy_installed_tax_common()
+        copy_installed_skill(RECEIPTS_SKILL)
 
     print("Готово.")
     return 0

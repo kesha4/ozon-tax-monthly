@@ -23,7 +23,8 @@
   self-reports, декодеры и общие грабли; синхронизируется в оба навыка.
 - **Автоматическая выдача чеков в «Мой налог»** по телефону и SMS: план для ФЛ
   и ЮЛ, журнал, защита от повторной выдачи, печатная форма и PNG.
-- **Навыки DSH** `ozon-tax-monthly` и `ozon-price-percentiles` в папке `skill/`.
+- **Навыки DSH** `ozon-tax-monthly`, `ozon-price-percentiles` и
+  `moy-nalog-receipts` в папке `skill/`.
 
 ## Требования
 
@@ -173,8 +174,9 @@ python scripts\moy_nalog_tool.py status --plan "plans\ozon-2026-missing.json"
 ```
 
 Печатные формы и PNG сохраняются в `receipts/<plan_id>/`. Планы, чеки, журнал и
-сессия исключены из git. Подробности, коды возврата и сценарий ручной сверки —
-в [docs/moy-nalog-tool.md](docs/moy-nalog-tool.md).
+сессия исключены из git. Навык DSH для выдачи — `skill/moy-nalog-receipts`;
+подробности, коды возврата и сценарий ручной сверки — в
+[docs/moy-nalog-tool.md](docs/moy-nalog-tool.md).
 
 ## Анализ реальных цен и «Оплата за клик»
 
@@ -210,7 +212,8 @@ python scripts\ozon_price_percentiles.py `
 - `reference.md` — общие эндпоинты и грабли;
 - `config.example.json` — минимальный шаблон ID.
 
-Общий слой копируется в оба навыка и в рабочие `scripts/` проекта командой:
+Общий слой копируется в оба Ozon-навыка и в рабочие `scripts/` проекта командой
+(она же устанавливает отдельный навык `moy-nalog-receipts`):
 
 ```powershell
 python scripts\sync_skills.py
@@ -285,16 +288,19 @@ Chrome открывает диалог сохранения. URL берите и
 │   │   ├── reference-cabinet.md
 │   │   ├── methodology.md
 │   │   └── scripts/
-│   └── ozon-price-percentiles/
+│   ├── ozon-price-percentiles/
+│   │   ├── SKILL.md
+│   │   ├── README.md
+│   │   ├── reference.md
+│   │   ├── reference-cabinet.md
+│   │   ├── methodology.md
+│   │   ├── config.example.json
+│   │   ├── requirements.txt
+│   │   ├── LICENSE
+│   │   └── scripts/
+│   └── moy-nalog-receipts/
 │       ├── SKILL.md
-│       ├── README.md
-│       ├── reference.md
-│       ├── reference-cabinet.md
-│       ├── methodology.md
-│       ├── config.example.json
-│       ├── requirements.txt
-│       ├── LICENSE
-│       └── scripts/
+│       └── reference.md
 └── README.md
 ```
 
