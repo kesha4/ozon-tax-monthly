@@ -36,6 +36,8 @@
 - ФЛ: `income_type=FROM_INDIVIDUAL`, `inn` и `display_name` необязательны;
 - `payment_type` обязателен: `CASH` или `WIRE`;
 - `amount` больше нуля, не более двух знаков после запятой;
+- `name` позиции — не длиннее 255 символов (жёсткий лимит; более длинное
+  наименование отклоняется при проверке плана);
 - `id` уникален и не содержит ФИО/ИНН/суммы: он попадает в имена файлов;
 - после начала работы с планом его изменение с тем же `plan_id` запрещено.
 
@@ -107,7 +109,8 @@ Yandex SmartCaptcha. Старый `auth login` по SMS API может верн�
 ## Файлы
 
 - `receipts/<plan_id>/<receipt_id>__<uuid>.pdf|html` — печатная форма;
-- `receipts/<plan_id>/<receipt_id>__<uuid>.png` — изображение;
+- `receipts/<plan_id>/<receipt_id>__<uuid>.png` — изображение (а если API
+  вернул готовый PNG, то одновременно и исходная печатная форма);
 - `receipts/<plan_id>/<receipt_id>__<uuid>.json` — JSON чека, если получен;
 - `.secrets/moy-nalog-session.json` — сессия;
 - `.secrets/moy-nalog-journal.sqlite3` — журнал.

@@ -25,6 +25,7 @@ INCOME_LEGAL_ENTITY = "FROM_LEGAL_ENTITY"
 SUPPORTED_INCOME_TYPES = (INCOME_INDIVIDUAL, INCOME_LEGAL_ENTITY)
 SUPPORTED_PAYMENT_TYPES = ("CASH", "WIRE")
 SAFE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+MAX_SERVICE_NAME_LENGTH = 255
 
 
 def _fail(path: str, message: str) -> None:
@@ -280,8 +281,11 @@ def _parse_item(raw: Any, path: str) -> PlanItem:
     if not isinstance(raw, dict):
         _fail(path, "должен быть объектом.")
     name = _as_str(raw.get("name"), f"{path}.name")
-    if len(name) > 1000:
-        _fail(f"{path}.name", "не длиннее 1000 символов.")
+    if len(name) > MAX_SERVICE_NAME_LENGTH:
+        _fail(
+            f"{path}.name",
+            f"не длиннее {MAX_SERVICE_NAME_LENGTH} символов (сейчас {len(name)}).",
+        )
     amount = _as_amount(raw.get("amount"), f"{path}.amount")
     quantity = _as_quantity(raw.get("quantity", 1), f"{path}.quantity")
     return PlanItem(name=name, amount=amount, quantity=quantity)

@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import unittest
 from datetime import datetime
+from decimal import Decimal
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from zoneinfo import ZoneInfo
@@ -209,6 +210,26 @@ class PlanFromMonthTest(unittest.TestCase):
         )
         parse_plan(data, self.tz)
         self.assertTrue(any("премии" in w for w in warnings))
+
+    def test_receipt_name_is_capped_at_255_chars(self) -> None:
+        receipt = adapter._receipt(
+            year=2026,
+            month=8,
+            kind="buyout",
+            amount=Decimal("100.00"),
+            operation=datetime(2026, 8, 15, 12, tzinfo=self.tz),
+            payment_type="WIRE",
+            client={
+                "income_type": "FROM_LEGAL_ENTITY",
+                "inn": "7700000000",
+                "display_name": "ООО «Ромашка»",
+            },
+            description="я" * 300,
+            meta={},
+            seen={},
+        )
+        self.assertEqual(len(receipt["items"][0]["name"]), 255)
+        self.assertEqual(receipt["items"][0]["name"], "я" * 255)
 
     def test_receipt_ids_do_not_include_inn_or_amount(self) -> None:
         data, _ = adapter.build_plan(

@@ -9,6 +9,7 @@ unresolved и останавливает пакет.
 from __future__ import annotations
 
 import json
+import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
@@ -38,6 +39,10 @@ from .journal import (
 from .lock import LockFile
 from .plan import INCOME_LEGAL_ENTITY, Plan, PlanReceipt
 from .utils import mask_inn
+
+
+# Обязательная пауза между запросами на создание чеков, секунд.
+ISSUE_REQUEST_DELAY_SECONDS = 3.0
 
 
 @dataclass
@@ -326,7 +331,10 @@ class ReceiptService:
             if not pending:
                 return result
 
-            for row in pending:
+            for index, row in enumerate(pending):
+                if index:
+                    # Не даём ФНС частые запросы на создание чеков: пауза обязательна.
+                    time.sleep(ISSUE_REQUEST_DELAY_SECONDS)
                 receipt_id = row["receipt_id"]
                 receipt = self._receipt(receipt_id)
                 payload = receipt.to_api_payload()

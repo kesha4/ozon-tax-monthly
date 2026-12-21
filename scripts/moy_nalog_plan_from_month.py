@@ -31,7 +31,11 @@ from zoneinfo import ZoneInfo
 import openpyxl
 
 from moy_nalog_receipts.errors import PlanValidationError
-from moy_nalog_receipts.plan import SUPPORTED_PAYMENT_TYPES, parse_plan
+from moy_nalog_receipts.plan import (
+    MAX_SERVICE_NAME_LENGTH,
+    SUPPORTED_PAYMENT_TYPES,
+    parse_plan,
+)
 from ozon_analyze_year import MONTHS_RU, parse_compensation, parse_ddmmyyyy
 from ozon_config import contract_text, load_config
 
@@ -142,7 +146,7 @@ def _receipt(
         "client": client,
         "items": [
             {
-                "name": description[:1000],
+                "name": description[:MAX_SERVICE_NAME_LENGTH],
                 "amount": f"{amount:.2f}",
                 "quantity": 1,
             }

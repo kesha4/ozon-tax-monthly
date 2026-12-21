@@ -4,6 +4,7 @@ from __future__ import annotations
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from tests.helpers import (
     FakeArtifacts,
@@ -54,6 +55,12 @@ class ServiceTest(unittest.TestCase):
         self.assertEqual(ul["payload"]["client"]["incomeType"], "FROM_LEGAL_ENTITY")
         self.assertEqual(ul["payload"]["client"]["inn"], "7700000000")
         self.assertEqual(fl["payload"]["client"]["incomeType"], "FROM_INDIVIDUAL")
+
+    def test_issue_waits_three_seconds_between_requests(self) -> None:
+        with patch("moy_nalog_receipts.service.time.sleep") as sleep:
+            result = self.service.issue(confirm=True)
+        self.assertEqual(result.exit_code, 0)
+        sleep.assert_called_once_with(3.0)
 
     def test_issue_requires_confirmation(self) -> None:
         with self.assertRaises(ConfirmationRequiredError):

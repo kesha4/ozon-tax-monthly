@@ -69,6 +69,17 @@ class PlanTest(unittest.TestCase):
         with self.assertRaises(PlanValidationError):
             parse_plan(data, self.config.tz)
 
+    def test_service_name_is_limited_to_255_chars(self) -> None:
+        data = plan_data()
+        data["receipts"][0]["items"][0]["name"] = "я" * 255
+        plan = parse_plan(data, self.config.tz)
+        self.assertEqual(len(plan.receipts[0].items[0].name), 255)
+
+        data = plan_data()
+        data["receipts"][0]["items"][0]["name"] = "я" * 256
+        with self.assertRaises(PlanValidationError):
+            parse_plan(data, self.config.tz)
+
     def test_rejects_zero_and_too_precise_amounts(self) -> None:
         data = plan_data()
         data["receipts"][0]["items"][0]["amount"] = "0"

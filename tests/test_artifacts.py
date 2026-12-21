@@ -18,8 +18,25 @@ class ArtifactsTest(unittest.TestCase):
 
     def test_detects_formats(self) -> None:
         self.assertEqual(detect_print_format(b"%PDF-1.4\n"), "pdf")
+        self.assertEqual(detect_print_format(b"\x89PNG\r\n\x1a\nfake"), "png")
         self.assertEqual(detect_print_format(b"<!doctype html><html></html>"), "html")
         self.assertEqual(detect_print_format(b"some unknown bytes"), "bin")
+
+    def test_saves_ready_png_without_renderer(self) -> None:
+        manager = ArtifactManager(self.config)
+        result = manager.save(
+            "plan-1",
+            "ul-1",
+            "uuid-png",
+            json_bytes=b'{"totalAmount":"1000.00"}',
+            print_bytes=b"\x89PNG\r\n\x1a\nready",
+        )
+        self.assertTrue(result.is_complete)
+        self.assertEqual(result.raw_format, "png")
+        self.assertEqual(result.image_status, "saved")
+        self.assertEqual(result.raw_path, result.image_path)
+        self.assertTrue(result.image_path.exists())
+        self.assertEqual(result.image_path.suffix, ".png")
 
     def test_saves_pdf_and_png_with_renderer(self) -> None:
         manager = ArtifactManager(self.config)

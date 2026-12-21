@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
 """Сохранение печатной формы чека и её PNG-изображения.
 
-Печатная форма «Моего налога» может прийти как PDF или как HTML.
+Печатная форма «Моего налога» может прийти как PDF, HTML или готовый PNG.
 Исходные байты сохраняются всегда (если не отключено конфигом), а
 PNG получается через PyMuPDF/pdftoppm или Playwright/Chromium.
+Если API вернул готовый PNG, он сохраняется сразу без рендерера.
 """
 from __future__ import annotations
 
@@ -54,6 +55,8 @@ def _write_atomic(path: Path, data: bytes) -> None:
 def detect_print_format(data: bytes) -> str:
     if data.startswith(b"%PDF-"):
         return "pdf"
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "png"
     sample = data[:8192].decode("utf-8", errors="ignore").lower()
     if "<html" in sample or "<!doctype html" in sample:
         return "html"
@@ -103,7 +106,7 @@ class ArtifactManager:
             return result
 
         result.raw_format = detect_print_format(print_bytes)
-        suffix = {"pdf": ".pdf", "html": ".html", "bin": ".bin"}[result.raw_format]
+        suffix = {"pdf": ".pdf", "html": ".html", "png": ".png", "bin": ".bin"}[result.raw_format]
         raw_path = target_dir / f"{base}{suffix}"
         try:
             _write_atomic(raw_path, print_bytes)
@@ -115,6 +118,13 @@ class ArtifactManager:
 
         if self.print_config.image_format == "none":
             result.image_status = "skipped"
+            return result
+
+        if result.raw_format == "png":
+            # API может вернуть печатную форму сразу готовым PNG:
+            # это одновременно исходная форма и изображение чека.
+            result.image_path = raw_path
+            result.image_status = "saved"
             return result
 
         if result.raw_format not in ("pdf", "html"):
