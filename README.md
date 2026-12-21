@@ -21,6 +21,8 @@
   отметка «Оплата за клик» и ДРР по артикулам; XLSX по месяцам и за год.
 - **Общий слой Ozon Cabinet** (`shared/ozon-cabinet/`): конфиг, заголовки,
   self-reports, декодеры и общие грабли; синхронизируется в оба навыка.
+- **Автоматическая выдача чеков в «Мой налог»** по телефону и SMS: план для ФЛ
+  и ЮЛ, журнал, защита от повторной выдачи, печатная форма и PNG.
 - **Навыки DSH** `ozon-tax-monthly` и `ozon-price-percentiles` в папке `skill/`.
 
 ## Требования
@@ -30,6 +32,13 @@
 
 ```powershell
 python -m pip install -r requirements.txt
+```
+
+Для сохранения чеков в PNG дополнительно:
+
+```powershell
+python -m pip install -r requirements-moy-nalog-images.txt
+python -m playwright install chromium
 ```
 
 ## Установка
@@ -57,6 +66,11 @@ Copy-Item config.example.json config.json
 | `ozon.legal_entity`, `ozon.legal_entity_inn` | Юрлицо Ozon и его ИНН |
 | `ozon.company_id` | ID кабинета продавца для браузерных сниппетов |
 | `ozon.organisation_id` | ID организации в рекламном кабинете (для аналитики «Оплата за клик»; виден в `performance-api`) |
+| `moy_nalog.phone` | Телефон для SMS-входа; можно не указывать и ввести при `auth login` |
+| `moy_nalog.expected_inn` | Ожидаемый ИНН самозанятого; если пусто — берётся `seller.inn` |
+| `moy_nalog.session_file`, `journal_db`, `lock_file` | Локальные файлы сессии, журнала и блокировки; не коммитить |
+| `moy_nalog.receipts_dir`, `plans_dir` | Каталоги чеков и планов; не коммитить |
+| `moy_nalog.print` | Настройки сохранения PDF/HTML и PNG |
 
 Пример:
 
@@ -76,6 +90,9 @@ Copy-Item config.example.json config.json
   }
 }
 ```
+
+Секция `moy_nalog` со всеми путями и настройками печати — в
+`config.example.json`.
 
 ## Какие документы скачать из Ozon Seller
 
@@ -128,6 +145,36 @@ python scripts\ozon_analyze_year.py `
 
 `--months` ограничивает месяцы, `--exclude-period` исключает уже закрытые
 периоды (например, если месяц уже проводился отдельным чеком).
+
+## Выдача чеков в «Мой налог»
+
+Инструмент `scripts/moy_nalog_tool.py` создаёт чеки по плану для ФЛ (4%) и
+ЮЛ/ИП (6%) через `moy-nalog-api`. Вход — телефон и SMS, SMS-код вводится
+локально. Чеки не выдаются без `--confirm`, а при дубликате или неизвестном
+ответе выдача останавливается и требует ручной сверки. `moy-nalog-api` —
+неофициальный клиент; после выдачи проверяйте чеки в личном кабинете.
+
+План можно собрать из годового разбора Ozon:
+
+```powershell
+python scripts\moy_nalog_plan_from_ozon.py `
+  --input "Недостающие чеки Ozon 2026.json" `
+  --output "plans\ozon-2026-missing.json"
+```
+
+Затем:
+
+```powershell
+python scripts\moy_nalog_tool.py auth login
+python scripts\moy_nalog_tool.py plan validate --plan "plans\ozon-2026-missing.json"
+python scripts\moy_nalog_tool.py issue --plan "plans\ozon-2026-missing.json" --limit 1 --confirm
+python scripts\moy_nalog_tool.py issue --plan "plans\ozon-2026-missing.json" --confirm
+python scripts\moy_nalog_tool.py status --plan "plans\ozon-2026-missing.json"
+```
+
+Печатные формы и PNG сохраняются в `receipts/<plan_id>/`. Планы, чеки, журнал и
+сессия исключены из git. Подробности, коды возврата и сценарий ручной сверки —
+в [docs/moy-nalog-tool.md](docs/moy-nalog-tool.md).
 
 ## Анализ реальных цен и «Оплата за клик»
 
@@ -198,13 +245,20 @@ Chrome открывает диалог сохранения. URL берите и
 ```text
 .
 ├── config.example.json
+├── plans.example.json
 ├── requirements.txt
+├── requirements-moy-nalog-images.txt
+├── docs/
+│   └── moy-nalog-tool.md
 ├── scripts/
 │   ├── sync_skills.py
 │   ├── bridge_core.js
 │   ├── ozon_config.py
 │   ├── ozon_analyze.py
 │   ├── ozon_analyze_year.py
+│   ├── moy_nalog_plan_from_ozon.py
+│   ├── moy_nalog_tool.py
+│   ├── moy_nalog_receipts/
 │   ├── ozon_price_percentiles.py
 │   ├── ozon_price_bridge.js
 │   ├── ozon_price_store_reports.py
@@ -215,6 +269,7 @@ Chrome открывает диалог сохранения. URL берите и
 │   ├── ozon_upload_server.py
 │   ├── bridge_snippets.js
 │   └── README.md
+├── tests/
 ├── shared/
 │   └── ozon-cabinet/
 │       ├── bridge_core.js
@@ -248,6 +303,8 @@ Chrome открывает диалог сохранения. URL берите и
 В репозиторий не попадают:
 
 - `config.json` и любые `.env`/секреты;
+- `.secrets/`, сессии, журнал и lock-файлы «Моего налога»;
+- `plans/`, `receipts/`;
 - `Документы Ozon/`, `captures/`, отчёты, таблицы, PDF и изображения;
 - локальные README и заметки с данными магазина.
 

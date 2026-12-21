@@ -22,10 +22,12 @@ python -m pip install -r requirements.txt
   (например, `Договору оферты для Продавцов на Платформе OZON`);
 - `contract.number`, `contract.date` — номер и дата договора;
 - `ozon.legal_entity`, `ozon.legal_entity_inn` — юрлицо Ozon;
-- `ozon.company_id` — ID кабинета (для браузерных сниппетов).
+- `ozon.company_id` — ID кабинета (для браузерных сниппетов);
+- `moy_nalog.*` — телефон/ИНН, пути сессии, журнала, планов и чеков, настройки
+  сохранения PDF/HTML/PNG (см. `docs/moy-nalog-tool.md`).
 
-`config.json` и все отчёты/выгрузки/скриншоты добавлены в `.gitignore`.
-Не коммитьте их.
+`config.json`, `.secrets/`, `plans/`, `receipts/` и все отчёты/выгрузки/скриншоты
+добавлены в `.gitignore`. Не коммитьте их.
 
 ## Скрипты
 
@@ -34,6 +36,8 @@ python -m pip install -r requirements.txt
 | `ozon_config.py` | Загрузка и проверка `config.json`. |
 | `ozon_analyze.py` | Месячный разбор: отчёт о реализации, выкупы, возвраты, лояльность партнёров, KCBRAIN и 1%. |
 | `ozon_analyze_year.py` | Годовой разбор недостающих чеков по юрлицам (6%). |
+| `moy_nalog_plan_from_ozon.py` | Собирает JSON-план для «Моего налога» из годового разбора Ozon; поддерживает ФЛ и ЮЛ. |
+| `moy_nalog_tool.py` | Выдача чеков через `moy-nalog-api`: SMS, план, журнал, защита от дублей, печатная форма и PNG. |
 | `sync_skills.py` | Синхронизация общего слоя `shared/ozon-cabinet/` в навыки и сборка `ozon_price_bridge.js`. |
 | `bridge_core.js` | Копия общего слоя Ozon Cabinet из `shared/ozon-cabinet/`. |
 | `ozon_price_bridge.js` | Сгенерированный браузерный мост: `bridge_core.js` + `ozon_price_extension.js`. Не редактировать вручную. |
@@ -85,6 +89,28 @@ python scripts\ozon_analyze_year.py `
 
 `--months` ограничивает месяцы, `--exclude-period` исключает уже закрытые
 периоды. Если период не исключён, он попадёт в таблицу.
+
+## Выдача чеков в «Мой налог»
+
+```powershell
+python scripts\moy_nalog_tool.py auth login
+python scripts\moy_nalog_tool.py plan validate --plan "plans\plan.json"
+python scripts\moy_nalog_tool.py issue --plan "plans\plan.json" --confirm
+```
+
+План из годового разбора Ozon:
+
+```powershell
+python scripts\moy_nalog_plan_from_ozon.py `
+  --input "Недостающие чеки Ozon 2026.json" `
+  --output "plans\ozon-2026-missing.json"
+```
+
+SMS-код вводится только в локальном терминале; агент не должен его получать.
+Без `--confirm` чеки не создаются. При неизвестном результате или дубликате
+`issue` останавливается, а позиция получает статус `unresolved`; для разбора
+используются `reconcile` и ручной `resolve`. Подробно — в
+`docs\moy-nalog-tool.md`.
 
 ## Анализ реальных цен и продвижения
 

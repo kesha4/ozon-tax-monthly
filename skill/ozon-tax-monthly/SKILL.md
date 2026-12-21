@@ -164,6 +164,26 @@ python scripts\ozon_analyze_year.py `
 - При просрочке чека формально возможен штраф по ст. 129.13 НК РФ; чек всё равно
   нужно сформировать.
 
+## Выдача чеков в «Мой налог»
+
+Готовые планы чеков можно выдавать через `scripts/moy_nalog_tool.py`:
+
+```powershell
+python scripts\moy_nalog_tool.py auth login
+python scripts\moy_nalog_tool.py plan validate --plan "plans\plan.json"
+python scripts\moy_nalog_tool.py issue --plan "plans\plan.json" --confirm
+```
+
+- План может содержать и ФЛ (4%), и ЮЛ/ИП (6%).
+- Это реальные чеки в ФНС: без явного подтверждения пользователя `issue` не
+  запускай.
+- SMS-код вводит пользователь локально; не проси его в чат и не передавай
+  параметром `--code`.
+- При коде 4 или статусе `unresolved` остановись, покажи кандидатов из
+  `reconcile` и не выдавай новый чек без ручного решения.
+- Печатные формы и PNG сохраняются в `receipts/<plan_id>/`; каталог не коммитится.
+- Подробности и коды возврата — в `docs/moy-nalog-tool.md`.
+
 ## Файлы навыка
 
 - `SKILL.md` — этот файл.

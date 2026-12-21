@@ -4,6 +4,10 @@ config.json
 .env.*
 *.local.json
 *.local.md
+.secrets/
+*.sqlite3
+*.sqlite3-*
+*.session.json
 
 # Данные магазина и выгрузки Ozon
 Документы Ozon/
@@ -12,6 +16,8 @@ captures/
 Отчёты/
 reports/
 data/
+plans/
+receipts/
 Анализ чеков*
 Недостающие чеки*
 ozon_analysis.json

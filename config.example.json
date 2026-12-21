@@ -13,5 +13,25 @@
     "legal_entity_inn": "7704217370",
     "company_id": "0000000",
     "organisation_id": "0000000"
+  },
+  "moy_nalog": {
+    "phone": "+79000000000",
+    "expected_inn": "000000000000",
+    "timezone": "Europe/Moscow",
+    "session_file": ".secrets/moy-nalog-session.json",
+    "journal_db": ".secrets/moy-nalog-journal.sqlite3",
+    "receipts_dir": "receipts",
+    "plans_dir": "plans",
+    "lock_file": ".secrets/moy-nalog.lock",
+    "timeout": 30,
+    "max_retries": 3,
+    "strict_api_errors": true,
+    "print": {
+      "save_raw": true,
+      "image_format": "png",
+      "pdf_renderer": "pymupdf",
+      "html_renderer": "playwright",
+      "dpi": 150
+    }
   }
 }
