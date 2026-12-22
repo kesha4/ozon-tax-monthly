@@ -7,6 +7,7 @@
   - копирует shared/ozon-cabinet/bridge_core.js и декодеры в оба навыка
     и в рабочие scripts/ проекта;
   - копирует общий reference.md в навыки как reference-cabinet.md;
+  - копирует расчётные скрипты и HTML-шаблон в навык цен;
   - собирает skill/ozon-price-percentiles/scripts/ozon_price_bridge.js
     из bridge_core.js + ozon_price_extension.js;
   - копирует tax-сниппеты bridge_snippets.js в навык ozon-tax-monthly;
@@ -38,6 +39,14 @@ COMMON_FILES = (
     (SHARED / "decode_capture.py", "ozon_decode_capture.py"),
 )
 
+# Рабочие скрипты навыка цен: проект -> skill/ozon-price-percentiles/scripts.
+PRICE_SCRIPT_FILES = (
+    ("ozon_price_percentiles.py", "ozon_price_percentiles.py"),
+    ("ozon_price_store_reports.py", "ozon_price_store_reports.py"),
+    ("ozon_price_report_html.py", "ozon_price_report_html.py"),
+    ("ozon_price_report_template.html", "ozon_price_report_template.html"),
+)
+
 GENERATED_HEADER = """/*
  * ВНИМАНИЕ: файл сгенерирован scripts/sync_skills.py.
  * Не редактируйте его вручную.
@@ -65,6 +74,12 @@ def sync_common_to_skill(skill_dir: Path) -> None:
     for src, name in COMMON_FILES:
         copy_file(src, scripts / name)
     copy_file(SHARED / "reference.md", skill_dir / "reference-cabinet.md")
+
+
+def sync_price_scripts() -> None:
+    scripts = PRICE_SKILL / "scripts"
+    for src_name, dst_name in PRICE_SCRIPT_FILES:
+        copy_file(ROOT / "scripts" / src_name, scripts / dst_name)
 
 
 def build_price_bridge() -> Path:
@@ -148,6 +163,8 @@ def main() -> int:
         SHARED / "config.example.json",
         PRICE_SKILL / "config.example.json",
     )
+    sync_price_scripts()
+    print("  обновлены расчётные скрипты навыка цен")
 
     print("Собираю ozon_price_bridge.js...")
     out = build_price_bridge()

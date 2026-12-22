@@ -39,10 +39,12 @@ python -m pip install -r requirements.txt
 | `moy_nalog_plan_from_ozon.py` | Собирает JSON-план для «Моего налога» из годового разбора Ozon; поддерживает ФЛ и ЮЛ. |
 | `moy_nalog_plan_from_month.py` | Собирает план за один месяц из `ozon_analysis.json` и компенсационных отчётов. |
 | `moy_nalog_tool.py` | Выдача чеков через `moy-nalog-api`: SMS, план, журнал, защита от дублей, печатная форма и PNG. |
-| `sync_skills.py` | Синхронизация общего слоя `shared/ozon-cabinet/` в навыки, установка `moy-nalog-receipts` и сборка `ozon_price_bridge.js`. |
+| `sync_skills.py` | Синхронизация общего слоя `shared/ozon-cabinet/` и расчётных скриптов в навык цен, установка `moy-nalog-receipts` и сборка `ozon_price_bridge.js`. |
 | `bridge_core.js` | Копия общего слоя Ozon Cabinet из `shared/ozon-cabinet/`. |
 | `ozon_price_bridge.js` | Сгенерированный браузерный мост: `bridge_core.js` + `ozon_price_extension.js`. Не редактировать вручную. |
 | `ozon_price_percentiles.py` | 25/75/90-й процентили и медиана по цене реализации (покупатель) и предельной цене (продавец), «Соинвест по медиане», ДРР по выручке Ozon и XLSX: 12 месяцев + годовой лист + «Памятка». |
+| `ozon_price_report_html.py` | Превращает XLSX в автономный HTML-отчёт: годовая страница с графиками по месяцам, месячные таблицы и «Памятка». |
+| `ozon_price_report_template.html` | Шаблон HTML-отчёта: разметка, стили и графики. |
 | `ozon_price_store_reports.py` | Раскладывает расшифрованные отчёты о реализации по папкам месяцев. |
 | `ozon_decode_capture.py` | Восстановление одного файла из DOM-снимка `site_capture` (копия из shared). |
 | `ozon_decode_batch.py` | Восстановление нескольких файлов из одного DOM-снимка (копия из shared). |
@@ -147,6 +149,19 @@ python scripts\ozon_price_percentiles.py `
 выручка нетто по цене реализации. Подробная методика, источники и команды
 повторной выгрузки — в навыке `skill\ozon-price-percentiles\` (`README.md`,
 `methodology.md`, `reference.md`).
+
+Готовый XLSX можно превратить в автономный HTML-отчёт:
+
+```powershell
+python scripts\ozon_price_report_html.py `
+  --xlsx "Анализ цен Ozon\Анализ цен Ozon 2025-12_2026-11.xlsx" `
+  --out "Анализ цен Ozon\Анализ цен Ozon 2025-12_2026-11.html"
+```
+
+На годовой странице — KPI, выбор артикула и графики по месяцам для всех
+месячных показателей. В режиме «Все артикулы» цены и соинвест средневзвешенные
+по проданным единицам, ДРР — по суммарным расходам и выручке. Для точных
+процентилей выберите артикул. Внешние библиотеки и сеть не нужны.
 
 ## Скачивание файлов Ozon
 
